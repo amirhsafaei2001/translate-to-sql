@@ -545,7 +545,7 @@ class Configuration(unittest.TestCase):
         self.path = Path(folder.name) / "config.toml"
 
     def test_round_trip_with_awkward_text(self):
-        settings = Settings(database=Path(r'C:\a "b"\داده.db'), tables=("سفارش ها",), preview=False)
+        settings = Settings(database=self.path.resolve().parent / 'a "b"' / "داده.db", tables=("سفارش ها",), preview=False)
         save(self.path, settings)
         self.assertEqual(load(self.path), settings)
 

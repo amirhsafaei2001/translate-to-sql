@@ -36,7 +36,7 @@ nav { display: flex; gap: 1.5rem; font-size: 1.0625rem; }
 @keyframes pull { from { stroke-dashoffset: var(--length); } to { stroke-dashoffset: 0; } }
 .sentence { position: relative; font-size: clamp(2.25rem, 4.7vw, 6.5rem); line-height: 1.25; letter-spacing: -0.02em; text-wrap: balance;
   text-shadow: 0 0 5px var(--page), 0 0 5px var(--page), 0 0 8px var(--page), 0 0 8px var(--page); }
-[lang="fa"] .sentence { font-weight: 800; font-size: clamp(1.875rem, 4.5vw, 6rem); line-height: 1.6; letter-spacing: 0; }
+[lang="fa"] .sentence { font-weight: 800; font-size: clamp(1.875rem, 4.1vw, 5.5rem); line-height: 1.6; letter-spacing: 0; }
 .w { position: relative; cursor: default; border-block-end: 0.06em solid var(--thread, transparent); }
 .sql { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1.25rem 2.5rem; align-items: start; position: relative; margin-block-start: clamp(10rem, 34vh, 20rem); }
 .c { flex: 0 1 auto; max-width: 27rem; background: var(--page); padding-block-start: 0.6rem; border-block-start: 4px solid var(--thread, var(--leaf)); font: 1.0625rem/1.7 var(--mono); }

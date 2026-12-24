@@ -27,7 +27,7 @@ cd translate-to-sql
 
 The first start takes a minute or two. It installs the packages into the project's own `.venv` folder, builds a sample shop and opens the page in your browser.
 
-Installing from nothing was tested on Windows 11. The Linux script has not been run on a real Linux machine yet.
+Installing from nothing was tested on Windows 11 and, without Ollama, on Ubuntu in [GitHub Actions](https://github.com/amirhsafaei2001/translate-to-sql/actions).
 
 ### Your own database
 
