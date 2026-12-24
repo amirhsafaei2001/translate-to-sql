@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Translate To SQL</title>
+  <link rel="icon" href="icon.svg">
+  <link rel="preload" href="Vazirmatn.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="split bar">
+    <div class="human"><h1><img src="icon.svg" alt="" width="28" height="28"><bdi>Translate To SQL</bdi></h1></div>
+    <div class="machine">
+      <span class="database"><bdi id="database"></bdi> <span data-t="readOnly"></span></span>
+      <button type="button" class="quiet" id="language" data-t="other"></button>
+      <button type="button" class="quiet" id="open-settings"><span id="preview-state" data-t="settings"></span></button>
+    </div>
+  </header>
+
+  <main>
+    <section class="split ask">
+      <form class="human" id="ask">
+        <div id="problems" role="alert"></div>
+        <label for="question" data-t="ask"></label>
+        <textarea id="question" rows="2" dir="auto" maxlength="1000" autofocus></textarea>
+        <div class="row">
+          <button type="submit" id="submit" data-t="submit"></button>
+          <button type="button" id="stop" class="plain" data-t="stop" hidden></button>
+        </div>
+        <div id="examples"></div>
+      </form>
+      <div class="machine" id="side" aria-live="polite"></div>
+    </section>
+
+    <section id="spread" data-label="previewArea"></section>
+    <section class="split" id="actions" hidden>
+      <div class="human" id="decide"></div>
+      <div class="machine" id="tools"></div>
+    </section>
+  </main>
+
+  <section id="result" data-label="resultArea" tabindex="-1" hidden></section>
+
+  <dialog id="settings" aria-labelledby="settings-title">
+    <form method="dialog">
+      <h2 id="settings-title" data-t="settings"></h2>
+      <label class="switch">
+        <input type="checkbox" role="switch" id="preview">
+        <span><strong data-t="previewTitle"></strong>
+          <small data-t="previewHelp"></small></span>
+      </label>
+      <label class="field"><span data-t="model"></span> <select id="model" dir="ltr"></select></label>
+      <h3 data-t="state"></h3>
+      <ul id="checks"></ul>
+      <h3 data-t="statements"></h3>
+      <p data-t="locked"></p>
+      <ul id="statements" dir="ltr"></ul>
+      <p id="settings-error" role="alert"></p>
+      <button data-t="close"></button>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,22 @@
+# Translate To SQL
+
+> Free, open-source text-to-SQL that runs on your computer. Ask a SQLite database a question in English or Persian (Farsi), read what each part of the SQL means, then run it. Read-only, with a local Ollama model, an HTTP API and an MCP server.
+
+Test, one run, 20 Persian and 10 English questions: llama3.1:8b answered 15 and 9 correctly, with 5 wrong answers without a warning. Claude Sonnet 5.6, used only for testing: 20, 10 and 0.
+
+## Links
+
+- [Source code and README](https://github.com/amirhsafaei2001/translate-to-sql)
+- [Persian page](https://amirhsafaei2001.github.io/translate-to-sql/fa/)
+- [HTTP API](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/guides/api.md)
+- [MCP server](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/guides/mcp.md)
+- [Test results](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/reports/step-10-results.md)
+
+## Questions
+
+- Does my data leave my computer? Not in the app: the model, the database and the page all run locally. If you connect a cloud assistant over MCP, it sees the table structure and the rows it asks for. You can close personal columns to it.
+- Can I ask in Persian if my tables have English names? Yes. The sample shop is built that way: Persian questions, English table and column names.
+- Do I need to know SQL? No, but the explanation next to the SQL is there for a reason. The local model makes mistakes, and reading one sentence is usually enough to notice.
+- Which model does it use? llama3.1:8b through Ollama. You can choose any other model you have installed; only this one has been tested as a local model.
+- Does it work with PostgreSQL or MySQL? Not yet. It reads SQLite files.
+- What does it cost? Nothing. The code is under the MIT licence.

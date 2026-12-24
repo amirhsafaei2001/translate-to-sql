@@ -1,0 +1,1202 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Translate To SQL",
+    "description": "Turns questions in Persian or English into safe SQL for SQLite, and runs it.\n\nThe usual way: `POST /v1/questions`, show the preview, then `POST /v1/queries/run` with the same\n`sql` and `params`. Every run repeats all checks, and only one `SELECT` is possible.\n\nA question without a SQL answer (vague, refused or unsupported) is not an HTTP error: the reply is\n200 with the matching `kind`. Errors always look like `{\"error\": {\"code\", \"message\"}}`.\n\nMessages follow `Accept-Language` (`fa` or `en`); without it, the language of the question.\n",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/health": {
+      "get": {
+        "tags": [
+          "information"
+        ],
+        "summary": "State of the prerequisites",
+        "description": "Checks the database, Ollama and the model, and says what to do.",
+        "operationId": "health_v1_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/schema": {
+      "get": {
+        "tags": [
+          "information"
+        ],
+        "summary": "Readable structure of the database",
+        "description": "Only the tables and columns that may be read.",
+        "operationId": "schema_v1_schema_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SchemaBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or model unavailable (database_unavailable, model_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/questions": {
+      "post": {
+        "tags": [
+          "questions"
+        ],
+        "summary": "Question to SQL",
+        "description": "Gives a full preview. Only when the preview is off in the settings and nothing is in\ndoubt does the query run at once and fill `result`. A local model may need over a minute.",
+        "operationId": "ask_v1_questions_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is too large (too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (json_only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong input (invalid_request, syntax, parameters, query_failed, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests at once (busy)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or model unavailable (database_unavailable, model_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The query reached its time limit (timeout)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/questions/stream": {
+      "post": {
+        "tags": [
+          "questions"
+        ],
+        "summary": "Question to SQL, stage by stage",
+        "description": "Like `/v1/questions`, but every stage is reported when it starts:\nchecking, waiting, reading, writing, matching, correcting, validating, running.\nThe last line is `{\"stage\": \"done\", \"response\": ...}` or `{\"stage\": \"error\", \"error\": ...}`.\nClosing the connection also stops the model.",
+        "operationId": "ask_in_stages_v1_questions_stream_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "One JSON object with a stage per line",
+            "content": {
+              "application/x-ndjson": {
+                "example": "{\"stage\": \"reading\"}"
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is too large (too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (json_only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong input (invalid_request, syntax, parameters, query_failed, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/queries/validate": {
+      "post": {
+        "tags": [
+          "queries"
+        ],
+        "summary": "Check and explain SQL",
+        "description": "Checks and explains edited or own SQL without running it.",
+        "operationId": "validate_v1_queries_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is too large (too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (json_only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong input (invalid_request, syntax, parameters, query_failed, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or model unavailable (database_unavailable, model_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/queries/run": {
+      "post": {
+        "tags": [
+          "queries"
+        ],
+        "summary": "Run a SELECT safely",
+        "description": "Repeats every check, then runs the query.",
+        "operationId": "run_v1_queries_run_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QueryRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is too large (too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (json_only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong input (invalid_request, syntax, parameters, query_failed, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests at once (busy)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or model unavailable (database_unavailable, model_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "The query reached its time limit (timeout)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/settings": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Settings",
+        "description": "Settings and security state, including which SQL statements are enabled and locked.",
+        "operationId": "settings_v1_settings_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Change settings",
+        "description": "Only the preview and the model can change. They are saved in the settings file.",
+        "operationId": "change_v1_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Foreign address, or SQL that is not allowed (not_select, multiple_statements, forbidden_*)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The body is too large (too_large)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The body is not JSON (json_only)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Wrong input (invalid_request, syntax, parameters, query_failed, ...)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database or model unavailable (database_unavailable, model_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CheckBody": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "enum": [
+              "database",
+              "ollama",
+              "model"
+            ],
+            "title": "Name"
+          },
+          "ok": {
+            "type": "boolean",
+            "title": "Ok"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "ok",
+          "message"
+        ],
+        "title": "CheckBody"
+      },
+      "ColumnBody": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "nullable": {
+            "type": "boolean",
+            "title": "Nullable"
+          },
+          "primary_key": {
+            "type": "boolean",
+            "title": "Primary Key"
+          },
+          "values": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Values",
+            "description": "Every value, for columns that have few"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "type",
+          "nullable",
+          "primary_key",
+          "values"
+        ],
+        "title": "ColumnBody"
+      },
+      "ErrorBody": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorDetail"
+          }
+        },
+        "type": "object",
+        "required": [
+          "error"
+        ],
+        "title": "ErrorBody"
+      },
+      "ErrorDetail": {
+        "properties": {
+          "code": {
+            "type": "string",
+            "title": "Code",
+            "examples": [
+              "forbidden_data"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "examples": [
+              "This table or column is not on the allowed list."
+            ]
+          },
+          "details": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          }
+        },
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorDetail"
+      },
+      "HealthBody": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "problem"
+            ],
+            "title": "Status"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckBody"
+            },
+            "type": "array",
+            "title": "Checks"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Models",
+            "description": "Models installed in Ollama"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "checks",
+          "models"
+        ],
+        "title": "HealthBody"
+      },
+      "LimitsBody": {
+        "properties": {
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          },
+          "rows": {
+            "type": "integer",
+            "title": "Rows"
+          }
+        },
+        "type": "object",
+        "required": [
+          "seconds",
+          "rows"
+        ],
+        "title": "LimitsBody"
+      },
+      "LinkBody": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "ref_table": {
+            "type": "string",
+            "title": "Ref Table"
+          },
+          "ref_columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Ref Columns"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columns",
+          "ref_table",
+          "ref_columns"
+        ],
+        "title": "LinkBody"
+      },
+      "OperationBody": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "examples": [
+              "GROUP BY"
+            ]
+          },
+          "detail": {
+            "type": "string",
+            "title": "Detail",
+            "description": "The matching part of the SQL"
+          },
+          "meaning": {
+            "type": "string",
+            "title": "Meaning",
+            "description": "What it means, in words"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "detail",
+          "meaning"
+        ],
+        "title": "OperationBody"
+      },
+      "ProposalBody": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "clarify",
+              "refused",
+              "unsupported"
+            ],
+            "title": "Kind",
+            "description": "ready: the SQL is there. clarify: message asks something back. refused: not allowed. unsupported: cannot be answered."
+          },
+          "message": {
+            "type": "string",
+            "title": "Message"
+          },
+          "sql": {
+            "type": "string",
+            "title": "Sql"
+          },
+          "params": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Params"
+          },
+          "explanation": {
+            "type": "string",
+            "title": "Explanation",
+            "description": "Explanation made from the SQL itself"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/OperationBody"
+            },
+            "type": "array",
+            "title": "Operations"
+          },
+          "tables": {
+            "additionalProperties": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": "object",
+            "title": "Tables",
+            "description": "Tables and columns that are read"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Warnings"
+          },
+          "needs_confirmation": {
+            "type": "boolean",
+            "title": "Needs Confirmation",
+            "description": "Do not run before a person has seen the warnings"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LimitsBody"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ResultBody"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only when the preview is off"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "message",
+          "sql",
+          "params",
+          "explanation",
+          "operations",
+          "tables",
+          "warnings",
+          "needs_confirmation",
+          "limits",
+          "result"
+        ],
+        "title": "ProposalBody"
+      },
+      "QueryRequest": {
+        "properties": {
+          "sql": {
+            "type": "string",
+            "title": "Sql",
+            "description": "One SELECT with ? in place of each value",
+            "examples": [
+              "SELECT full_name FROM customers WHERE city = ?"
+            ]
+          },
+          "params": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Params",
+            "description": "The values, in order",
+            "examples": [
+              [
+                "Porto"
+              ]
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "sql"
+        ],
+        "title": "QueryRequest"
+      },
+      "QuestionRequest": {
+        "properties": {
+          "question": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Question",
+            "description": "The question, in Persian or English",
+            "examples": [
+              "How many orders are there per status?"
+            ]
+          },
+          "clarification": {
+            "type": "string",
+            "maxLength": 1000,
+            "title": "Clarification",
+            "description": "The user's answer, after a reply of kind `clarify`",
+            "default": "",
+            "examples": [
+              ""
+            ]
+          },
+          "preview": {
+            "type": "boolean",
+            "title": "Preview",
+            "description": "With true nothing runs, even when the preview is off in the settings. false does not switch the preview off.",
+            "default": false
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "question"
+        ],
+        "title": "QuestionRequest"
+      },
+      "ResultBody": {
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "rows": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "type": "array",
+            "title": "Rows",
+            "description": "Integers beyond 2^53 and infinity arrive as text."
+          },
+          "row_count": {
+            "type": "integer",
+            "title": "Row Count"
+          },
+          "truncated": {
+            "type": "boolean",
+            "title": "Truncated",
+            "description": "More rows exist"
+          },
+          "shortened": {
+            "type": "boolean",
+            "title": "Shortened",
+            "description": "Long text or binary data in some cells was cut"
+          },
+          "seconds": {
+            "type": "number",
+            "title": "Seconds"
+          }
+        },
+        "type": "object",
+        "required": [
+          "columns",
+          "rows",
+          "row_count",
+          "truncated",
+          "shortened",
+          "seconds"
+        ],
+        "title": "ResultBody"
+      },
+      "SchemaBody": {
+        "properties": {
+          "database": {
+            "type": "string",
+            "title": "Database"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TableBody"
+            },
+            "type": "array",
+            "title": "Tables"
+          }
+        },
+        "type": "object",
+        "required": [
+          "database",
+          "tables"
+        ],
+        "title": "SchemaBody"
+      },
+      "SettingsBody": {
+        "properties": {
+          "preview": {
+            "type": "boolean",
+            "title": "Preview"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model"
+          },
+          "database": {
+            "type": "string",
+            "title": "Database"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/LimitsBody"
+          },
+          "statements": {
+            "items": {
+              "$ref": "#/components/schemas/StatementBody"
+            },
+            "type": "array",
+            "title": "Statements"
+          },
+          "statements_locked": {
+            "type": "boolean",
+            "title": "Statements Locked",
+            "description": "Always true: this version can only SELECT"
+          }
+        },
+        "type": "object",
+        "required": [
+          "preview",
+          "model",
+          "database",
+          "limits",
+          "statements",
+          "statements_locked"
+        ],
+        "title": "SettingsBody"
+      },
+      "SettingsRequest": {
+        "properties": {
+          "preview": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview",
+            "description": "Preview before running"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model",
+            "description": "One of the models installed in Ollama"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "title": "SettingsRequest"
+      },
+      "StatementBody": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          },
+          "confirmation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation",
+            "description": "The word to type in a later version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "kind",
+          "enabled",
+          "confirmation"
+        ],
+        "title": "StatementBody"
+      },
+      "TableBody": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "table",
+              "view"
+            ],
+            "title": "Kind"
+          },
+          "columns": {
+            "items": {
+              "$ref": "#/components/schemas/ColumnBody"
+            },
+            "type": "array",
+            "title": "Columns"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/LinkBody"
+            },
+            "type": "array",
+            "title": "Links"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "kind",
+          "columns",
+          "links"
+        ],
+        "title": "TableBody"
+      }
+    }
+  }
+}

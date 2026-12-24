@@ -1,0 +1,42 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Ollama is not there, so --check reports a problem; the rest must still be installed.
+      - name: Install from nothing with the start script
+        run: |
+          sh start.sh --check || true
+          test -f data/shop-en.db
+      - name: Start the app and call it
+        run: |
+          sh start.sh --no-browser &
+          for i in $(seq 30); do curl -sf http://127.0.0.1:8790/v1/schema -o schema.json && break; sleep 1; done
+          grep -q '"customers"' schema.json
+          curl -sf http://127.0.0.1:8790/ | grep -q "Translate To SQL"
+          curl -s -X POST -H "Content-Type: application/json" -d '{"sql":"DROP TABLE orders"}' http://127.0.0.1:8790/v1/queries/run | grep -q not_select
+      - name: Run all tests
+        run: |
+          if [ -d .venv/bin ]; then PY=.venv/bin/python; else PY=.venv/Scripts/python; fi
+          $PY -X utf8 -m unittest

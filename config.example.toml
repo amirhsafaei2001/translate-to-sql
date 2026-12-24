@@ -1,0 +1,28 @@
+# Settings of Translate To SQL. Every value is optional.
+
+# The SQLite file. A relative path starts at the folder of this file.
+database = "data/shop.db"
+
+# Tables that may be read. Empty: all, except those with a password or token column.
+tables = []
+
+# Columns closed to every query, even in a condition, such as ["customers.phone"].
+# List personal columns here before a cloud agent connects over MCP.
+hidden_columns = []
+
+# A model installed in Ollama
+model = "llama3.1:8b"
+ollama_url = "http://127.0.0.1:11434"
+model_timeout_seconds = 300
+
+# Show the SQL before running it. With false, checked queries without warnings run at once.
+preview = true
+
+# Limits of each query
+max_rows = 1000
+max_seconds = 10
+
+# The app opens at http://127.0.0.1:<port>
+port = 8790
+
+# This version runs SELECT only. That is fixed in the code and has no setting.
