@@ -52,4 +52,4 @@ SQLite یک Authorizer دارد و PostgreSQL ندارد؛ پس لایه‌ها 
 - دقت `llama3.1:8b` روی PostgreSQL جداگانه سنجیده نشده است؛ فقط دو پرسش زنده پرسیده شد.
 - سرور راه دور با TLS، دیتابیس بزرگ و PgBouncer آزموده نشده‌اند.
 - هر بار یک schema خوانده می‌شود. توابع JSON، آرایه و جست‌وجوی متنی مجاز نیستند.
-- آزمون روی PostgreSQL 14 و 18 در Linux به GitHub Actions اضافه شده و پس از انتشار اجرا می‌شود.
+- PostgreSQL 14 فقط در Linux و با GitHub Actions آزموده شد؛ PostgreSQL 18 هم آنجا قبول شد.
