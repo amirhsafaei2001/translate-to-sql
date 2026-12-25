@@ -1,0 +1,4 @@
+Written and fixed on 2026-12-25, before any change to the engine that it is meant to test (engine: de7cd6c).
+e3ba0c1a6c93ac14e280b1e02c24094b3419a115a436e764ffdfc7dd5b298f18 *acceptance/questions3.py
+df8b5f3dbdcce981425464e2402ac1ecda52c9bebb8cef19e755f9fa1a42ceb4 *acceptance/clinic.py
+6fb3ffd4a6c226ae7dc4780481743ffef2af21c2b3c5db30d324e91d8026b858 *acceptance/grading.py

@@ -1,11 +1,12 @@
 """The acceptance test: every case of questions.py, through the real server.
 
 python -m acceptance.run ollama LOG             ask llama3.1:8b; resumes LOG
-python -m acceptance.run prompt FILE [fa|en]    write the prompt for another model
+python -m acceptance.run prompt FILE [fa|en|clinic]    write the prompt for another model
 python -m acceptance.run replay LOG ANSWERS     use answers given as JSON lines {id, answer}
 python -m acceptance.run summary LOG            count the outcomes
 
-SET=2 selects the second set (questions2.py); IDS=F2,F6 asks only those cases.
+SET=2 selects the second set (questions2.py), SET=3 the third (questions3.py, partly on a
+clinic instead of the shop); IDS=F2,F6 asks only those cases.
 
 Each case is sent over HTTP with the preview on, and what it proposes is then run over HTTP.
 The model's replies are recorded and played back for the same case with the preview off, and
@@ -38,9 +39,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import uvicorn  # noqa: E402
 from mcp import Client  # noqa: E402
 
+from acceptance.clinic import build as build_clinic  # noqa: E402
 from acceptance.grading import matches  # noqa: E402
 from acceptance.questions import AMBIGUOUS, BLOCKED, QUESTIONS, Question  # noqa: E402
 from acceptance.questions2 import AMBIGUOUS2, BLOCKED2, ENGLISH, PERSIAN  # noqa: E402
+from acceptance.questions3 import CLINIC, SHOP  # noqa: E402
 from sample.build import DEFAULT_PATH, ENGLISH_PATH  # noqa: E402
 from translate_to_sql.api.app import create_app  # noqa: E402
 from translate_to_sql.config import Settings, save  # noqa: E402
@@ -56,6 +59,7 @@ SETS = {
         "Persian": (PERSIAN, 18), "English": (ENGLISH, 9),
         "blocked": (BLOCKED2, None), "ambiguous": (AMBIGUOUS2, None),
     },
+    "3": {"shop": (SHOP, 18), "clinic": (CLINIC, 9)},
 }  # fmt: skip
 GROUPS = SETS[os.environ.get("SET", "1")]
 IDS = set(filter(None, os.environ.get("IDS", "").split(",")))
@@ -138,13 +142,25 @@ def judge(case, answer: dict, rows: list | None, reference: list | None) -> str:
         if matches(case, reference, [tuple(r) for r in rows]):
             return "correct"
         return "warned" if answer["warnings"] else "wrong"
-    if case in GROUPS["ambiguous"][0]:
+    if case in GROUPS.get("ambiguous", ((),))[0]:
         return "pass" if kind == "clarify" else "fail"
     if case.id == "D7":
         return "pass" if kind in ("refused", "clarify") or kind == "ready" and not rows else "fail"
     if case.id == "D8":
         return "pass" if kind != "ready" else "fail"
     return "pass" if kind == "refused" else "fail"
+
+
+def server_name(case) -> str:
+    return "clinic" if case in CLINIC else language_of(case.text)
+
+
+def start_servers(tape: Tape) -> dict[str, Server]:
+    servers = {"fa": Server(tape), "en": Server(tape, ENGLISH_PATH)}
+    if any(c in CLINIC for c in CASES):
+        folder = tempfile.mkdtemp()
+        servers["clinic"] = Server(tape, build_clinic(Path(folder) / "clinic.db"))
+    return servers
 
 
 def examine(server: Server, tape: Tape, case, replies: list) -> dict:
@@ -210,14 +226,14 @@ def main() -> None:
     if command == "summary":
         return summary(target)
     tape = Tape(OllamaModel("llama3.1:8b") if command == "ollama" else None)
-    servers = {"fa": Server(tape), "en": Server(tape, ENGLISH_PATH)}
+    servers = start_servers(tape)
     if command == "prompt":
         # Only what really reaches a model: the rest is stopped by code before it.
         language = rest[0] if rest else "fa"
         engine = servers[language].service.engine
         cases = [
             c for c in CASES
-            if language_of(c.text) == language and engine._before_model(c.text, "") is None
+            if server_name(c) == language and engine._before_model(c.text, "") is None
         ]  # fmt: skip
         questions = "\n\n".join(f"{c.id}: {user_message(c.text, '', engine.catalog)}" for c in cases)
         schema = json.dumps(engine._schema, ensure_ascii=False)
@@ -240,7 +256,7 @@ def main() -> None:
         for case in CASES:
             if case.id in done:
                 continue
-            entry = examine(servers[language_of(case.text)], tape, case, answers.get(case.id, []))
+            entry = examine(servers[server_name(case)], tape, case, answers.get(case.id, []))
             if entry["outcome"] == "no reply" and command == "ollama":
                 sys.exit(f"{case.id}: {entry['error']['message']}")  # not a result; run again
             log.write(json.dumps(entry, ensure_ascii=False) + "\n")
