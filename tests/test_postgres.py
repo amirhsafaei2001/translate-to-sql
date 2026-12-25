@@ -1,20 +1,15 @@
 """Attacks against the PostgreSQL gate, on a real server. Skipped without TEST_POSTGRES_URL."""
 
-import json
 import os
 import random
-import sqlite3
 import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from acceptance.grading import matches
-from acceptance.questions import QUESTIONS
-from acceptance.questions2 import PERSIAN
-from sample.build import build
 from tests import postgres_server as server
+from tests import same_answers
 from tests.test_language import FakeModel
 from tests.test_security import ENGINE, MULTIPLE, NOT_SQL, WRITES
 from translate_to_sql.api.models import SchemaBody
@@ -215,15 +210,16 @@ class Working(PostgresCase):
         """The text is written anew before it runs; the meaning must stay the same."""
         import psycopg
 
-        from translate_to_sql.security.postgres import _number_placeholders, _plain
+        from translate_to_sql.security.postgres import number_placeholders
+        from translate_to_sql.security.server import plain
 
         gate = self.gate("tts_reader", hidden=())
         with server.admin() as db:
             for sql, params in LEGITIMATE:
                 with self.subTest(sql):
                     cursor = psycopg.RawCursor(db)
-                    cursor.execute(_number_placeholders(sql.rstrip(";"))[0], params)
-                    expected = [tuple(map(_plain, row)) for row in cursor.fetchmany(1000)]
+                    cursor.execute(number_placeholders(sql.rstrip(";"))[0], params)
+                    expected = [tuple(map(plain, row)) for row in cursor.fetchmany(1000)]
                     self.assertEqual(list(gate.run(sql, params).rows), expected)
                     self.assertTrue(gate.check(sql, params).reads is not None)
 
@@ -265,32 +261,11 @@ class Working(PostgresCase):
 
 
 class SameAnswers(PostgresCase):
-    """Recorded plans of a strong model, through the whole engine, compared with SQLite."""
-
     def engine(self, *plans, **options):
         return Engine(server.address("tts_reader"), FakeModel(*plans), **options)
 
     def test_all_persian_questions_give_the_reference_rows(self):
-        reports = Path(__file__).resolve().parent.parent / "reports"
-        shared, checked = self.engine(), 0
-        with tempfile.TemporaryDirectory() as folder:
-            source = sqlite3.connect(build(Path(folder) / "shop.db"))
-            for name, questions in (("step-09", QUESTIONS), ("step-10", PERSIAN)):
-                lines = (reports / f"{name}-sonnet.jsonl").read_text(encoding="utf-8").splitlines()
-                replies = {e["id"]: e["replies"] for e in map(json.loads, lines)}
-                for question in questions:
-                    with self.subTest(question.id):
-                        # Two plans name a yes/no column as SQLite stores it; the engine reads both.
-                        shared.model = FakeModel(*replies[question.id], *replies[question.id])
-                        proposal = shared.propose(question.text)
-                        self.assertEqual(proposal.kind, "ready", proposal.message)
-                        self.assertNotRegex(proposal.explanation, "TO_CHAR|CAST")
-                        rows = list(shared.run(proposal.sql, proposal.params).rows)
-                        expected = source.execute(question.reference).fetchall()
-                        self.assertTrue(matches(question, expected, rows), (proposal.sql, rows[:3], expected[:3]))
-                        checked += 1
-            source.close()
-        self.assertEqual(checked, 40)
+        same_answers.check_all(self, self.engine())
 
     def test_what_the_model_is_told(self):
         catalog = self.engine().catalog

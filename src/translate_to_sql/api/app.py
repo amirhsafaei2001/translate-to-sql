@@ -41,7 +41,7 @@ logger = logging.getLogger("translate_to_sql.api")
 WEB = Path(__file__).resolve().parents[3] / "web"
 
 ABOUT = """\
-Turns questions in Persian or English into safe SQL for SQLite or PostgreSQL, and runs it.
+Turns questions in Persian or English into safe SQL for SQLite, PostgreSQL or MySQL, and runs it.
 
 The usual way: `POST /v1/questions`, show the preview, then `POST /v1/queries/run` with the same
 `sql` and `params`. Every run repeats all checks, and only one `SELECT` is possible.

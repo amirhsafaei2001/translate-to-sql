@@ -48,7 +48,7 @@ class Catalog:
 def _readable(view: Table, gate) -> bool:
     """A view over a closed table is closed as well; leave it out instead of offering it."""
     try:
-        gate.check(f"SELECT * FROM {quote(view.name)}")
+        gate.check(f"SELECT * FROM {quote(view.name, gate.dialect)}")
     except (QueryRejected, QueryFailed):
         return False
     return True
@@ -84,12 +84,12 @@ def read_catalog(schema: Schema, gate) -> Catalog:
         tables[table.name] = Table(table.name, table.kind, columns, links)
         for column in columns:
             key, kind = (table.name, column.name), kind_of(column)
-            name, source = quote(column.name), quote(table.name)
+            name, source = (quote(n, gate.dialect) for n in (column.name, table.name))
             if gate.dialect == "postgres" and kind == "boolean":
                 values[key] = ("true", "false")
-            elif gate.dialect == "postgres" and kind == "date":
+            elif gate.dialect != "sqlite" and kind == "date":
                 dates.add(key)
-                if "TIMESTAMP" in column.type.upper():
+                if any(k in column.type.upper() for k in ("TIMESTAMP", "DATETIME")):
                     timed.add(key)
             elif kind in ("number", "boolean") and not column.primary_key:
                 sql = f"SELECT min({name}), max({name}), count(DISTINCT {name}) FROM {source}"

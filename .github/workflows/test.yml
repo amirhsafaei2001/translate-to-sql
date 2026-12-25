@@ -35,6 +35,31 @@ jobs:
       - run: pip install -r requirements.txt
       - name: Attacks and answers on a real server
         run: python -X utf8 -m unittest tests.test_postgres
+  mysql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["8.0", "9"]
+    services:
+      mysql:
+        image: mysql:${{ matrix.version }}
+        env:
+          MYSQL_ROOT_PASSWORD: only-for-tests
+        ports: ["5598:3306"]
+        options: --health-cmd "mysqladmin ping -h 127.0.0.1 -uroot -ponly-for-tests" --health-interval 3s --health-retries 40
+    env:
+      TEST_MYSQL_URL: mysql://root@127.0.0.1:5598/
+      MYSQL_PWD: only-for-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Attacks and answers on a real server
+        run: python -X utf8 -m unittest tests.test_mysql
   test:
     strategy:
       fail-fast: false

@@ -2,7 +2,7 @@
 
 [فارسی](mcp.fa.md)
 
-For PostgreSQL, see how to supply the password in the [PostgreSQL guide](postgresql.md).
+For PostgreSQL, see how to supply the password in the [PostgreSQL guide](postgresql.md). For MySQL, see the [MySQL guide](mysql.md).
 
 The MCP server gives an AI assistant the same engine and the same limits as the app. Only a single `SELECT` can run.
 

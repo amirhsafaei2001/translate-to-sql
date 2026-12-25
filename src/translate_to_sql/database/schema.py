@@ -49,7 +49,7 @@ class Schema:
 
 
 def kind_of(column: Column) -> str:
-    """number, boolean, date, text or other, from the declared type of either database."""
+    """number, boolean, date, text or other, from the declared type in any of the databases."""
     name = column.type.upper()
     if name.startswith(("INTERVAL", "POINT")):
         return "other"
@@ -64,7 +64,9 @@ def kind_of(column: Column) -> str:
     return "other"
 
 
-def quote(identifier: str) -> str:
+def quote(identifier: str, dialect: str = "sqlite") -> str:
+    if dialect == "mysql":
+        return "`" + identifier.replace("`", "``") + "`"
     return '"' + identifier.replace('"', '""') + '"'
 
 

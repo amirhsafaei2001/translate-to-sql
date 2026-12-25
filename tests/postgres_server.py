@@ -4,6 +4,7 @@ Set TEST_POSTGRES_URL to a server that may be changed freely, with a superuser a
 in the address (use PGPASSWORD), such as postgresql://tester@127.0.0.1:5599/postgres
 """
 
+import functools
 import hashlib
 import os
 import sqlite3
@@ -32,6 +33,7 @@ def admin():
     return psycopg.connect(ADMIN.rsplit("/", 1)[0] + "/" + DATABASE, autocommit=True)
 
 
+@functools.cache  # the tests prove that they change nothing, so once is enough
 def create() -> None:
     import psycopg
 

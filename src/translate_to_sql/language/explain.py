@@ -48,15 +48,17 @@ def _with_values(sql: str, params: tuple, dialect: str) -> str:
     parts, position, values = [], 0, iter(params)
     for token in sqlglot.tokenize(sql, read=dialect):
         if token.token_type is TokenType.PLACEHOLDER:
-            parts += [sql[position : token.start], _literal(next(values))]
+            parts += [sql[position : token.start], _literal(next(values), dialect)]
             position = token.end + 1
     return "".join([*parts, sql[position:]])
 
 
-def _literal(value) -> str:
+def _literal(value, dialect: str) -> str:
     if value is None:
         return "NULL"
     if isinstance(value, str):
+        if dialect == "mysql":
+            value = value.replace("\\", "\\\\")
         return "'" + value.replace("'", "''") + "'"
     return str(int(value)) if isinstance(value, bool) else repr(value)
 

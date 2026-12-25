@@ -3,7 +3,8 @@
     start               start with the current database (at first, the sample)
     start my-data.db    use this SQLite file from now on
     start postgresql://reader@host/shop
-                        use this PostgreSQL database; the password is asked for, never stored
+    start mysql://reader@host/shop
+                        use this database; the password is asked for, never stored
     start --check       only check, and say what is missing
     start --mcp         print the MCP configuration for this computer
 
@@ -106,10 +107,10 @@ def choose_database(config: Path, name: str) -> None:
     from dataclasses import replace
 
     from translate_to_sql.config import check_address, load, save
-    from translate_to_sql.database.postgres import is_postgres
+    from translate_to_sql.database.address import is_server
     from translate_to_sql.database.schema import DatabaseError, read_schema
 
-    if is_postgres(name):
+    if is_server(name):
         settings = replace(load(config), database=name, tables=(), hidden_columns=())
         check_address(name)
         save(config, settings)
@@ -125,18 +126,22 @@ def choose_database(config: Path, name: str) -> None:
 
 
 def ask_password(config: Path) -> None:
-    """Ask for the PostgreSQL password if nothing else provides it. It lives in memory only."""
+    """Ask for the password of the server if nothing else provides it. It lives in memory only."""
     from translate_to_sql.config import load
-    from translate_to_sql.database.postgres import PASSWORD, PostgresAddress, connect, is_postgres
+    from translate_to_sql.database import mysql, postgres
+    from translate_to_sql.database.address import is_server, parse_address
     from translate_to_sql.database.schema import DatabaseError
+    from translate_to_sql.database.server import PASSWORD
 
     database = load(config).database
-    if not is_postgres(database) or os.environ.get(PASSWORD) or not sys.stdin.isatty():
+    if not is_server(database) or os.environ.get(PASSWORD) or not sys.stdin.isatty():
         return
+    address = parse_address(database)
+    connect = {"mysql": mysql.connect, "postgres": postgres.connect}[address.dialect]
     try:
-        connect(PostgresAddress.parse(database)).close()  # a password file may already be enough
+        connect(address).close()  # a password file may already be enough
     except DatabaseError:
-        name = PostgresAddress.parse(database).name
+        name = address.name
         prompt = t(f"رمز دیتابیس {name} (نمایش داده نمی‌شود): ", f"Password for {name} (not shown): ")
         os.environ[PASSWORD] = getpass.getpass(prompt)
 
@@ -212,7 +217,7 @@ def start(options: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="start", description="Translate To SQL")
-    parser.add_argument("database", nargs="?", help="SQLite file or postgresql:// address to use from now on")
+    parser.add_argument("database", nargs="?", help="SQLite file, or postgresql:// or mysql:// address to use from now on")
     parser.add_argument("--check", action="store_true", help="only check the prerequisites")
     parser.add_argument("--mcp", action="store_true", help="print the MCP configuration")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")

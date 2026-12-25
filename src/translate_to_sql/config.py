@@ -7,15 +7,14 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from translate_to_sql.database.postgres import PostgresAddress, is_postgres
+from translate_to_sql.database.address import is_server, parse_address
 from translate_to_sql.language.locale import t
-
 
 
 def database_name(settings: "Settings") -> str:
     """What to call the database on the page. Never the address: it names users and hosts."""
     if isinstance(settings.database, str):
-        return PostgresAddress.parse(settings.database).name
+        return parse_address(settings.database).name
     return settings.database.name
 
 
@@ -28,7 +27,7 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Settings:
-    database: Path | str = Path("data/shop.db")  # a file, or a postgresql:// address
+    database: Path | str = Path("data/shop.db")  # a file, or the address of a server
     tables: tuple[str, ...] = ()
     hidden_columns: tuple[str, ...] = ()  # "table.column"
     model: str = "llama3.1:8b"
@@ -51,9 +50,10 @@ RANGES = {
 TEMPLATE = """\
 # Settings of Translate To SQL. Every value is optional.
 
-# A SQLite file, or a PostgreSQL address without the password:
+# A SQLite file, or a PostgreSQL or MySQL address without the password:
 #   database = "postgresql://reader@localhost:5432/shop"
 #   database = "postgresql://reader@db.example.com/shop?schema=sales"
+#   database = "mysql://reader@localhost:3306/shop"
 # A relative path starts at the folder of this file.
 database = {database}
 
@@ -110,7 +110,7 @@ def load(path: Path) -> Settings:
                 "تنظیم «ollama_url» باید با http:// یا https:// شروع شود.",
                 "The setting ollama_url must start with http:// or https://.",
             ))
-    if is_postgres(settings.database):
+    if is_server(settings.database):
         check_address(settings.database)
         return settings
     return replace(settings, database=(path.resolve().parent / settings.database).resolve())
@@ -118,7 +118,7 @@ def load(path: Path) -> Settings:
 
 def check_address(url: str) -> None:
     try:
-        PostgresAddress.parse(url)
+        parse_address(url)
     except ValueError as error:
         if "password" in str(error):
             text = t(
@@ -126,7 +126,7 @@ def check_address(url: str) -> None:
                 "Do not write the password in the database address. The app asks for it at the start.",
             )
         else:
-            text = t("نشانی PostgreSQL درست نیست.", "The PostgreSQL address is not valid.")
+            text = t("نشانی دیتابیس درست نیست.", "The database address is not valid.")
         raise ConfigError(text) from None
 
 

@@ -152,7 +152,7 @@ class TableBody(BaseModel):
 
 class SchemaBody(BaseModel):
     database: str
-    dialect: Literal["sqlite", "postgres"] = Field(description="Which SQL the queries are written in")
+    dialect: Literal["sqlite", "postgres", "mysql"] = Field(description="Which SQL the queries are written in")
     tables: list[TableBody]
 
     @classmethod

@@ -21,7 +21,7 @@ logger = logging.getLogger("translate_to_sql.mcp")
 
 DEFAULT_ROWS = 100
 INSTRUCTIONS = """\
-Read-only access to one SQLite or PostgreSQL database (get_schema names the dialect), for questions in Persian or English.
+Read-only access to one SQLite, PostgreSQL or MySQL database (get_schema names the dialect), for questions in Persian or English.
 
 Usual order: question_to_sql, show the user the SQL and its explanation, then
 run_select with exactly that sql and params. {approval}

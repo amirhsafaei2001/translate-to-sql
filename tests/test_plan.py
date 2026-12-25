@@ -9,6 +9,7 @@ from acceptance.tuning import TUNING
 from sample.build import build
 from translate_to_sql.database.catalog import read_catalog
 from translate_to_sql.database.schema import read_schema
+from translate_to_sql.language.explain import explain
 from translate_to_sql.language.plan import PlanError, build_sql, plan_schema, tidy_plan
 from translate_to_sql.language.text import mentioned_values
 from translate_to_sql.security import AccessPolicy, SQLiteGate
@@ -155,6 +156,13 @@ class Plans(unittest.TestCase):
         sql, params = build_sql(value, catalog)
         self.assertIn('"group", "a b", "x;--", "1st" FROM "order"', sql)
         self.assertEqual(gate.run(sql, params).rows, (("g", "b", "x", "1"),))
+
+    def test_explanations_show_any_value_as_it_is(self):
+        for dialect in ("sqlite", "postgres", "mysql"):
+            for value in ("x'\\", "\\'", "a\\b"):
+                with self.subTest(dialect, value=value):
+                    text = explain("SELECT id FROM t WHERE a = ?", (value,), dialect)[1]
+                    self.assertIn(f"«{value}»", text)
 
     def test_a_view_over_a_closed_table_is_left_out(self):
         folder = tempfile.TemporaryDirectory()

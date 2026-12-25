@@ -1,20 +1,20 @@
-"""Connect to PostgreSQL and read the structure of one schema.
-
-The connection address never holds a password: that comes from TRANSLATE_TO_SQL_DB_PASSWORD
-or from the usual places of libpq (PGPASSWORD, the password file).
-"""
+"""Connect to PostgreSQL and read the structure of one schema."""
 
 import os
 from dataclasses import dataclass
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from translate_to_sql.language.locale import t
-
-from .schema import Column, DatabaseError, Link, Schema, Table
-
-PASSWORD = "TRANSLATE_TO_SQL_DB_PASSWORD"  # noqa: S105 - the name of a variable
-LOCAL = {"localhost", "127.0.0.1", "::1", ""}
-CONNECT_SECONDS = 5
+from .schema import Column, Link, Schema, Table
+from .server import (
+    CONNECT_SECONDS,
+    LOCAL,
+    PASSWORD,
+    ServerStructure,
+    cannot_connect,
+    driver_missing,
+    nothing_to_read,
+    too_powerful,
+)
 
 # Roles that could reach files or programs of the server through a function.
 DANGEROUS = "SELECT rolsuper OR EXISTS (SELECT 1 FROM pg_roles g WHERE g.rolname = ANY (%s) AND pg_has_role(r.oid, g.oid, 'MEMBER')) FROM pg_roles r WHERE r.rolname = current_user"
@@ -53,16 +53,14 @@ SELECT n.nspname, c.relname FROM parts p JOIN pg_class c ON c.oid = p.oid
 JOIN pg_namespace n ON n.oid = c.relnamespace"""
 
 
-def is_postgres(database: object) -> bool:
-    return isinstance(database, str) and database.startswith(("postgresql://", "postgres://"))
-
-
 @dataclass(frozen=True)
 class PostgresAddress:
     url: str  # without a password
     name: str  # of the database
     schema: str  # the one schema that is read
     options: dict
+
+    dialect = "postgres"
 
     @classmethod
     def parse(cls, url: str) -> "PostgresAddress":
@@ -89,10 +87,7 @@ def connect(address: PostgresAddress):
     try:
         import psycopg
     except ImportError:
-        raise DatabaseError("The PostgreSQL driver is missing.", t(
-            "درایور PostgreSQL نصب نیست. برنامه را با start دوباره اجرا کنید.",
-            "The PostgreSQL driver is not installed. Start the app again with the start script.",
-        )) from None  # fmt: skip
+        raise driver_missing("PostgreSQL") from None
     try:
         connection = psycopg.connect(
             **address.options,
@@ -101,34 +96,18 @@ def connect(address: PostgresAddress):
             application_name="translate-to-sql",
         )
     except psycopg.Error:
-        # The original text may name users and hosts, so it stays here.
-        raise DatabaseError("Cannot connect.", t(
-            f"به دیتابیس {address.name} وصل نشد. نشانی، نام کاربر و رمز را بررسی کنید.",
-            f"Could not connect to {address.name}. Check the address, the user and the password.",
-        )) from None  # fmt: skip
+        raise cannot_connect(address.name) from None
     try:
         connection.read_only = True
         if connection.execute(DANGEROUS, (SERVER_ROLES,)).fetchone()[0]:
-            raise DatabaseError("The account is too powerful.", t(
-                "این کاربر دیتابیس superuser است یا به فایل‌های سرور دسترسی دارد. یک کاربر فقط‌خواندنی بسازید.",
-                "This database user is a superuser or can reach server files. Create a read-only user.",
-            ))  # fmt: skip
+            raise too_powerful()
     except BaseException:
         connection.close()
         raise
     return connection
 
 
-@dataclass(frozen=True)
-class PostgresStructure:
-    schema: Schema
-    relations: frozenset[str]  # every relation of the schema, readable or not
-    partitions: dict[str, frozenset[tuple[str, str]]]  # table: (schema, name) of its parts
-    every_column: dict[str, frozenset[str]]  # including those the account may not read
-    views: dict[str, frozenset[tuple[str | None, str | None]]]  # what each view reads
-
-
-def read_postgres(address: PostgresAddress) -> PostgresStructure:
+def read_postgres(address: PostgresAddress) -> ServerStructure:
     connection = connect(address)
     try:
         found = connection.execute(RELATIONS, (address.schema,)).fetchall()
@@ -164,12 +143,9 @@ def read_postgres(address: PostgresAddress) -> PostgresStructure:
             keys = tuple(k for k in links.get(oid, ()) if set(k.columns) <= kept)
             tables.append(Table(name, "view" if is_view else "table", readable, keys))
     if not tables:
-        raise DatabaseError("Nothing to read.", t(
-            f"در schema «{address.schema}» جدولی نیست که این کاربر اجازهٔ خواندنش را داشته باشد.",
-            f"The schema {address.schema} has no table that this user may read.",
-        ))  # fmt: skip
+        raise nothing_to_read(address.schema)
     every = {names[oid]: frozenset(c.name for c, _ in columns[oid].values()) for oid in oids}
     reads = {name: frozenset(pairs) for name, pairs in views.items()}
-    return PostgresStructure(
-        Schema(tuple(tables)), frozenset(names.values()), partitions, every, reads
+    return ServerStructure(
+        Schema(tuple(tables)), frozenset(names.values()), every, reads, partitions
     )

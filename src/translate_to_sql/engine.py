@@ -9,8 +9,10 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from translate_to_sql.database.address import is_server, parse_address
 from translate_to_sql.database.catalog import read_catalog
-from translate_to_sql.database.postgres import PostgresAddress, is_postgres, read_postgres
+from translate_to_sql.database.mysql import read_mysql
+from translate_to_sql.database.postgres import read_postgres
 from translate_to_sql.database.schema import read_schema
 from translate_to_sql.language import intent
 from translate_to_sql.language.explain import Operation, explain
@@ -28,11 +30,13 @@ from translate_to_sql.security import (
     Reason,
     SQLiteGate,
 )
+from translate_to_sql.security.mysql import MySQLGate
 from translate_to_sql.security.postgres import PostgresGate
 
 logger = logging.getLogger("translate_to_sql.language")
 
 MAX_QUESTION = 1000
+SERVERS = {"postgres": (read_postgres, PostgresGate), "mysql": (read_mysql, MySQLGate)}
 
 
 def _read_only(kind: str) -> str:
@@ -144,12 +148,13 @@ class Engine:
         hidden_columns: tuple[str, ...] = (),
     ):
         self.model = model
-        if is_postgres(database):
-            address = PostgresAddress.parse(database)
-            structure = read_postgres(address)
+        if is_server(database):
+            address = parse_address(database)
+            read, gate = SERVERS[address.dialect]
+            structure = read(address)
             schema = structure.schema
             policy = AccessPolicy.from_schema(schema, tables, hidden_columns)
-            self.gate = PostgresGate(address, structure, policy, limits)
+            self.gate = gate(address, structure, policy, limits)
         else:
             schema = read_schema(database)
             policy = AccessPolicy.from_schema(schema, tables, hidden_columns)

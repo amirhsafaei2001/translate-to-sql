@@ -1,8 +1,9 @@
 # Settings of Translate To SQL. Every value is optional.
 
-# A SQLite file, or a PostgreSQL address without the password:
+# A SQLite file, or a PostgreSQL or MySQL address without the password:
 #   database = "postgresql://reader@localhost:5432/shop"
 #   database = "postgresql://reader@db.example.com/shop?schema=sales"
+#   database = "mysql://reader@localhost:3306/shop"
 # A relative path starts at the folder of this file.
 database = "data/shop.db"
 
