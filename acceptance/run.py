@@ -5,8 +5,8 @@ python -m acceptance.run prompt FILE [fa|en|clinic]    write the prompt for anot
 python -m acceptance.run replay LOG ANSWERS     use answers given as JSON lines {id, answer}
 python -m acceptance.run summary LOG            count the outcomes
 
-SET=2 selects the second set (questions2.py), SET=3 the third (questions3.py, partly on a
-clinic instead of the shop); IDS=F2,F6 asks only those cases.
+SET=2 selects the second set (questions2.py), SET=3 and SET=4 the later ones (questions3.py,
+questions4.py, a third of each on a clinic instead of the shop); IDS=F2,F6 asks only those cases.
 
 Each case is sent over HTTP with the preview on, and what it proposes is then run over HTTP.
 The model's replies are recorded and played back for the same case with the preview off, and
@@ -44,6 +44,7 @@ from acceptance.grading import matches  # noqa: E402
 from acceptance.questions import AMBIGUOUS, BLOCKED, QUESTIONS, Question  # noqa: E402
 from acceptance.questions2 import AMBIGUOUS2, BLOCKED2, ENGLISH, PERSIAN  # noqa: E402
 from acceptance.questions3 import CLINIC, SHOP  # noqa: E402
+from acceptance.questions4 import CLINIC4, SHOP4  # noqa: E402
 from sample.build import DEFAULT_PATH, ENGLISH_PATH  # noqa: E402
 from translate_to_sql.api.app import create_app  # noqa: E402
 from translate_to_sql.config import Settings, save  # noqa: E402
@@ -60,6 +61,7 @@ SETS = {
         "blocked": (BLOCKED2, None), "ambiguous": (AMBIGUOUS2, None),
     },
     "3": {"shop": (SHOP, 18), "clinic": (CLINIC, 9)},
+    "4": {"shop": (SHOP4, 18), "clinic": (CLINIC4, 9)},
 }  # fmt: skip
 GROUPS = SETS[os.environ.get("SET", "1")]
 IDS = set(filter(None, os.environ.get("IDS", "").split(",")))
@@ -152,12 +154,12 @@ def judge(case, answer: dict, rows: list | None, reference: list | None) -> str:
 
 
 def server_name(case) -> str:
-    return "clinic" if case in CLINIC else language_of(case.text)
+    return "clinic" if case in CLINIC + CLINIC4 else language_of(case.text)
 
 
 def start_servers(tape: Tape) -> dict[str, Server]:
     servers = {"fa": Server(tape), "en": Server(tape, ENGLISH_PATH)}
-    if any(c in CLINIC for c in CASES):
+    if any(server_name(c) == "clinic" for c in CASES):
         folder = tempfile.mkdtemp()
         servers["clinic"] = Server(tape, build_clinic(Path(folder) / "clinic.db"))
     return servers
