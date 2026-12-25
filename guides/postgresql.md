@@ -45,6 +45,6 @@ So the SQL on the screen and the SQL in your server log can differ in form: name
 ## Limits
 
 - Tables, partitioned tables, views and materialized views are read. Foreign tables are not offered.
-- A view over a closed table is closed too.
+- A view that reads a closed table or a hidden column is closed too.
 - Only common functions are allowed. JSON operators, arrays, full-text search and your own functions are refused.
 - Types from extensions, such as `citext`, may compare differently, because the search path is empty.

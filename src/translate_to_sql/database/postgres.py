@@ -38,6 +38,13 @@ ORDER BY a.attrelid, a.attnum"""
 KEYS = """
 SELECT conrelid, conkey, confrelid, confkey FROM pg_constraint
 WHERE contype = 'f' AND conrelid = ANY (%s) AND confrelid = ANY (%s) ORDER BY oid"""
+VIEW_READS = """
+SELECT DISTINCT r.ev_class, CASE WHEN n.nspname = %s THEN c.relname END, a.attname
+FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid JOIN pg_class c ON c.oid = d.refobjid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = d.refobjsubid AND a.attnum > 0
+WHERE d.classid = 'pg_rewrite'::regclass AND d.refclassid = 'pg_class'::regclass
+  AND r.ev_class = ANY (%s) AND d.refobjid <> r.ev_class AND c.relkind <> 'S'"""
 PARTITIONS = """
 WITH RECURSIVE parts(oid) AS (
     SELECT inhrelid FROM pg_inherits WHERE inhparent = ANY (%s)
@@ -118,6 +125,7 @@ class PostgresStructure:
     relations: frozenset[str]  # every relation of the schema, readable or not
     partitions: dict[str, frozenset[tuple[str, str]]]  # table: (schema, name) of its parts
     every_column: dict[str, frozenset[str]]  # including those the account may not read
+    views: dict[str, frozenset[tuple[str | None, str | None]]]  # what each view reads
 
 
 def read_postgres(address: PostgresAddress) -> PostgresStructure:
@@ -138,6 +146,10 @@ def read_postgres(address: PostgresAddress) -> PostgresStructure:
                     tuple(columns[parent][n][0].name for n in theirs),
                 )
             )
+        views: dict[str, set] = {name: set() for _, name, is_view in found if is_view}
+        for oid, table, column in connection.execute(VIEW_READS, (address.schema, oids)):
+            if names[oid] in views:
+                views[names[oid]].add((table, column))
         partitions = {
             name: frozenset(connection.execute(PARTITIONS, ([oid],)).fetchall())
             for oid, name in names.items()
@@ -157,4 +169,7 @@ def read_postgres(address: PostgresAddress) -> PostgresStructure:
             f"The schema {address.schema} has no table that this user may read.",
         ))  # fmt: skip
     every = {names[oid]: frozenset(c.name for c, _ in columns[oid].values()) for oid in oids}
-    return PostgresStructure(Schema(tuple(tables)), frozenset(names.values()), partitions, every)
+    reads = {name: frozenset(pairs) for name, pairs in views.items()}
+    return PostgresStructure(
+        Schema(tuple(tables)), frozenset(names.values()), partitions, every, reads
+    )

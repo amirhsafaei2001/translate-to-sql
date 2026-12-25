@@ -30,7 +30,7 @@ from translate_to_sql.database.schema import DatabaseError
 
 from .errors import QueryFailed, QueryRejected, Reason
 from .gate import CheckedQuery, QueryResult
-from .policy import AccessPolicy, Limits
+from .policy import AccessPolicy, Limits, without_closed_views
 from .validator import FORBIDDEN_NODES, ascii_lower, check_text, check_values, has_bound_key
 
 logger = logging.getLogger("translate_to_sql.security")
@@ -79,7 +79,8 @@ class PostgresGate:
         policy: AccessPolicy,
         limits: Limits | None = None,
     ):
-        self.address, self.policy = address, policy
+        self.address = address
+        self.policy = policy = without_closed_views(policy, structure.views, structure.every_column)
         self.limits = limits or Limits()
         self.relations = structure.relations
         self.all_columns = {t.name: tuple(c.name for c in t.columns) for t in structure.schema.tables}

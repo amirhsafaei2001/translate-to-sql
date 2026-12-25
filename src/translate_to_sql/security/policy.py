@@ -54,6 +54,34 @@ class AccessPolicy:
         )
 
 
+def without_closed_views(
+    policy: AccessPolicy,
+    views: Mapping[str, Iterable[tuple[str | None, str | None]] | None],
+    every_column: Mapping[str, frozenset[str]],
+) -> AccessPolicy:
+    """Close each view that reads something closed, or it would bring that back under a new name.
+
+    `views` gives the (table, column) pairs behind each view. None as the table means a place
+    outside the allowed schema, None as the column the whole row, and None for a view that its
+    definition is unknown.
+    """
+    columns = dict(policy.columns)
+
+    def is_open(table: str | None, column: str | None) -> bool:
+        allowed = columns.get(table)
+        if allowed is None:
+            return False
+        return column in allowed if column is not None else allowed == every_column[table]
+
+    while closed := [
+        name for name, reads in views.items()
+        if name in columns and (reads is None or not all(is_open(*r) for r in reads))
+    ]:  # fmt: skip
+        for name in closed:  # a view over this one must be looked at again
+            del columns[name]
+    return AccessPolicy(columns)
+
+
 @dataclass(frozen=True)
 class Limits:
     seconds: float = 10

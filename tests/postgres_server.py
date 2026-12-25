@@ -59,6 +59,11 @@ def create() -> None:
         source.close()
         db.execute("""
             CREATE VIEW peek AS SELECT password_hash AS id FROM staff_accounts;
+            CREATE VIEW contacts AS SELECT id, phone AS number FROM customers;
+            CREATE VIEW contacts_again AS SELECT number AS n FROM contacts;
+            CREATE VIEW found AS SELECT id FROM customers WHERE phone LIKE '%1';
+            CREATE VIEW whole AS SELECT c AS person FROM customers c;
+            CREATE MATERIALIZED VIEW stored AS SELECT phone AS p FROM customers;
             CREATE VIEW cities AS SELECT DISTINCT city FROM customers;
             CREATE TABLE visits (id int, at timestamptz) PARTITION BY RANGE (id);
             CREATE TABLE visits_low PARTITION OF visits FOR VALUES FROM (0) TO (100);

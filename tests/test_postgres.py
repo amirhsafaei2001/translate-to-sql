@@ -193,6 +193,14 @@ class HiddenColumns(PostgresCase):
                 self.assertNotIn("0900000", str(result.rows))
                 self.assertNotIn("phone", result.columns)
 
+    def test_a_view_over_the_column_is_closed(self):
+        gate = self.gate()
+        for view in ("contacts", "contacts_again", "found", "whole", "stored"):
+            with self.subTest(view), self.assertRaises(QueryRejected):
+                gate.run(f"SELECT * FROM {view}")
+        self.assertIn("cities", gate.policy.columns)
+        self.assertEqual(len(self.gate(hidden=()).run("SELECT * FROM contacts_again LIMIT 3").rows), 3)
+
     def test_column_rights_of_the_account_are_respected(self):
         gate = self.gate("tts_partial", hidden=())
         self.assertEqual(set(gate.policy.columns), {"customers", "orders"})
