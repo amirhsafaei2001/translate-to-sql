@@ -106,6 +106,18 @@ class Corrections(LinkCase):
         listing = plan("products", sort="highest", sort_column="products.price", limit=5)
         self.assertEqual(self.correct("پنج محصول با بیشترین قیمت", listing), listing)
 
+    def test_invented_conditions_go_only_if_every_word_is_understood(self):
+        price = {"column": "products.price", "op": "<", "values": ["1000000"]}
+        status = {"column": "orders.status", "op": "!=", "values": ["pending"]}
+        listing = plan("products", sort="highest", sort_column="products.price", limit=5, filters=[price])
+        self.assertEqual(self.correct("پنج محصول گران‌قیمت اول را از گران به ارزان نشان بده", listing)["filters"], [])
+        self.assertEqual(self.correct("پنج محصول ماندگار با بیشترین قیمت", listing)["filters"], [price])
+        self.assertEqual(self.correct("پنج محصول زیر یک میلیون تومان", listing)["filters"], [price])
+        ranking = plan("orders", aggregate="sum", aggregate_column="orders.total_amount", sort="highest",
+                       group_by=["customers.id"], limit=5, filters=[status])  # fmt: skip
+        self.assertEqual(self.correct("پنج مشتری با بیشترین مجموع مبلغ سفارش", ranking)["filters"], [])
+        self.assertEqual(self.correct("پنج مشتری با بیشترین مجموع مبلغ سفارش موفق", ranking)["filters"], [status])
+
     def test_two_readings_change_nothing(self):
         def where(column, *values, op="in_year"):
             return {"column": column, "op": op, "values": list(values)}

@@ -13,7 +13,7 @@ from functools import cached_property
 from translate_to_sql.database.catalog import Catalog
 from translate_to_sql.database.schema import kind_of
 
-from .text import GLOSSARY, SUFFIX, has_word, months, normalize, numbers
+from .text import GLOSSARY, SUFFIX, has_word, mentions, months, normalize, numbers
 
 # Verbs and nouns that mean one kind of date.
 DATE_WORDS = (
@@ -32,6 +32,16 @@ _HIGH_FIRST = r"از (?:بیشترین|زیاد|گران ?ترین|گران|با
 _LOW_FIRST = r"از (?:کمترین|کم|ارزان ?ترین|ارزان|پایین ?ترین|پایین|کوچک ?ترین|کوچک|قدیمی ?ترین|قدیمی) به|(?:lowest|least|smallest|oldest) first|ascending"
 _LOW = r"کمترین|کم ?فروش|پایین ?ترین|ارزان ?ترین|کوچک ?ترین|lowest|least|fewest|cheapest|smallest"
 _HIGH = r"بیشترین|پر ?فروش ?ترین|بالاترین|گران ?ترین|بزرگ ?ترین|highest|most|largest|biggest"
+KNOWN_WORDS = frozenset(
+    """را رو به از در با و یا که این آن هر همه تمام ها های ی ای من برای تا هم نام ببر بگو بده بدهید
+    نشان نمایش دهید فهرست لیست کن کنید است هست هستند بود بوده اند ام چیست چه چقدر چند چندتا کدام کدامند
+    کیست کسانی کسی دارد دارند داریم داشته داشت داشتند شده شد می شود تعداد شمار مجموع مجموعا جمع میانگین
+    متوسط بیشترین کمترین بالاترین پایین بالا ترین تر گران ارزان زیاد کم بیشتر کمتر اول آخر آخرین اولین
+    مرتب ترتیب بر اساس حسب تفکیک ازای رتبه بندی مقایسه یک ماه سال روز تومان ریال عدد تا مورد لطفا
+    show list give me the a an of in by for each per with which what who is are was were has have had do did
+    how many much number total sum average highest lowest most least fewest top first last order sorted
+    sort rank compare and or all from to than please month year""".split()
+)
 _EACH = r"هر|به تفکیک|بر ?حسب|به ازای هر|each|per|for every|for each"
 _WHICH = r"کدام|چه|which|what"
 _SPLIT = re.compile(r"[_\W]+|(?<=[a-z])(?=[A-Z])")
@@ -209,9 +219,39 @@ class Links:
     def correct(self, plan: dict) -> dict:
         """The plan with every link that the question settles."""
         plan = {**plan, "filters": [dict(f) for f in plan["filters"]], "group_by": list(plan["group_by"])}
-        for step in (self._dates, self._sold_out, self._calculation, self._measure, self._grouping, self._direction):
+        for step in (self._invented, self._dates, self._sold_out, self._calculation, self._measure, self._grouping, self._direction):
             step(plan)
         return plan
+
+    @cached_property
+    def understood(self) -> bool:
+        """Whether code knows every word, so that nothing can hide behind an invented condition."""
+        rest = list(self.text)
+        for term in self.terms:
+            rest[term.start : term.end] = " " * (term.end - term.start)
+        words = re.findall(r"[^\W\d]+", "".join(rest))
+        return all(w in KNOWN_WORDS or numbers(w) for w in words)
+
+    def _invented(self, plan: dict) -> None:
+        """Small models add conditions to a ranking that nobody asked for."""
+        if not self.understood:
+            return
+        dates = {f"{t}.{c}" for t, c in self.catalog.dates}
+        spare = [n for n in self.stated if n != plan["limit"]]
+        kept = []
+        for item in plan["filters"]:
+            values = [str(v) for v in item["values"]]
+            if item["op"] in ("is_empty", "not_empty"):
+                asked = True  # grounding looks for the "without" of the question
+            elif tuple(item["column"].split(".", 1)) in self.catalog.values:
+                asked = any(mentions(v, self.text) or v.isdigit() and float(v) in spare for v in values)
+            elif item["column"] in dates:
+                asked = bool(self.months or spare)
+            else:
+                asked = bool(spare) or any(normalize(v) in self.text for v in values if v.strip())
+            if asked:
+                kept.append(item)
+        plan["filters"] = kept
 
     def _dates(self, plan: dict) -> None:
         dates = {f"{t}.{c}" for t, c in self.catalog.dates}

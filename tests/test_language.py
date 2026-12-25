@@ -249,16 +249,16 @@ class Grounding(EngineCase):
     def test_invented_number_is_retried_then_shown_as_a_warning(self):
         clean = plan("products", sort="highest", sort_column="products.stock", limit=3)
         value = clean | {"filters": [where("products.stock", ">", "0")]}
-        proposal, engine = self.propose("سه محصول با بیشترین موجودی", value, clean)
+        proposal, engine = self.propose("سه محصول سالم با بیشترین موجودی", value, clean)
         self.assertEqual((len(engine.model.calls), proposal.warnings), (2, ()))
         self.assertNotIn("WHERE", proposal.sql)
-        proposal, _ = self.propose("سه محصول با بیشترین موجودی", value, value)
+        proposal, _ = self.propose("سه محصول سالم با بیشترین موجودی", value, value)
         self.assertTrue(proposal.needs_confirmation)
         self.assertIn("products.stock > 0", proposal.warnings[0])
 
     def test_invented_date_is_asked_about_after_one_retry(self):
         value = plan("orders", filters=[where("orders.order_date", "<", "2022-01-01")])
-        proposal, engine = self.propose("سفارش‌های مشتریان را نشان بده", value, value)
+        proposal, engine = self.propose("سفارش‌های مشتریان معمولی را نشان بده", value, value)
         self.assertEqual((proposal.kind, proposal.sql), ("clarify", ""))
         self.assertEqual(len(engine.model.calls), 2)
 
@@ -266,7 +266,7 @@ class Grounding(EngineCase):
         """llama3.1 really used the 3 of "three products" as stock > 3 as well."""
         clean = plan("products", sort="highest", sort_column="products.stock", limit=3)
         value = clean | {"filters": [where("products.stock", ">", "3")]}
-        proposal, _ = self.propose("سه محصول با بیشترین موجودی", value, value)
+        proposal, _ = self.propose("سه محصول سالم با بیشترین موجودی", value, value)
         self.assertTrue(proposal.needs_confirmation)
 
     def test_the_top_one_without_a_limit_is_never_silent(self):

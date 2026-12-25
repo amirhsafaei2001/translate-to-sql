@@ -157,6 +157,15 @@ class Plans(unittest.TestCase):
         self.assertIn('"group", "a b", "x;--", "1st" FROM "order"', sql)
         self.assertEqual(gate.run(sql, params).rows, (("g", "b", "x", "1"),))
 
+    def test_an_empty_text_means_no_value(self):
+        empty = [{"column": "customers.email", "op": "=", "values": [""]},
+                 {"column": "customers.email", "op": "is_empty", "values": ["true"]}]  # fmt: skip
+        plan = {"table": "customers", "aggregate": "none", "aggregate_column": "*", "group_by": [], "filters": empty,
+                "without": "none", "sort": "none", "sort_column": "aggregate", "limit": 0}  # fmt: skip
+        sql, params = build_sql(tidy_plan(plan, self.catalog), self.catalog)
+        self.assertNotIn("= ?", sql)
+        self.assertEqual((sql.count("email IS NULL") > 0, params), (True, []))
+
     def test_explanations_show_any_value_as_it_is(self):
         for dialect in ("sqlite", "postgres", "mysql"):
             for value in ("x'\\", "\\'", "a\\b"):

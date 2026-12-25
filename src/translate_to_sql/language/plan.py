@@ -166,6 +166,7 @@ def tidy_plan(plan: dict, catalog: Catalog) -> dict:
     - Two different days for one column: they are the ends of a range.
     - A join written as a filter ("products.category_id = categories.id"): code adds joins.
     - A condition that excludes nothing: no value, "*", or every value of the column.
+    - An empty text instead of "is empty".
     - Empty keys of the table that must be missing anyway.
     """
     joins = {(name, name) for name in _column_names(catalog)}
@@ -188,6 +189,10 @@ def tidy_plan(plan: dict, catalog: Catalog) -> dict:
             continue
         if op == "=" and len(values) == 1 and (column, values[0]) in joins:
             continue
+        if op == "=" and values and not any(values) and column not in required:
+            item, op = {**item, "op": "is_empty", "values": []}, "is_empty"  # "" means no value
+            if item in filters:
+                continue
         everything = catalog.values.get(tuple(column.split(".", 1)))
         if op == "=" and everything and column in required and set(everything) <= set(item["values"]):
             continue
