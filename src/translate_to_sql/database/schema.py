@@ -11,7 +11,11 @@ from pathlib import Path
 
 
 class DatabaseError(Exception):
-    """The database file cannot be used."""
+    """The database cannot be used. `shown`, if given, is for the user."""
+
+    def __init__(self, message: str, shown: str | None = None):
+        super().__init__(message)
+        self.shown = shown
 
 
 @dataclass(frozen=True)
@@ -42,6 +46,22 @@ class Table:
 @dataclass(frozen=True)
 class Schema:
     tables: tuple[Table, ...]
+
+
+def kind_of(column: Column) -> str:
+    """number, boolean, date, text or other, from the declared type of either database."""
+    name = column.type.upper()
+    if name.startswith(("INTERVAL", "POINT")):
+        return "other"
+    for kind, parts in (
+        ("text", ("TEXT", "CHAR", "CLOB", "ENUM")),  # first, because ENUM contains NUM
+        ("boolean", ("BOOL",)),
+        ("date", ("DATE", "TIMESTAMP")),
+        ("number", ("INT", "REAL", "NUM", "DEC", "FLOA", "DOUB", "SERIAL")),
+    ):
+        if any(part in name for part in parts):
+            return kind
+    return "other"
 
 
 def quote(identifier: str) -> str:

@@ -8,14 +8,25 @@ import re
 from collections import deque
 
 from translate_to_sql.database.catalog import Catalog
+from translate_to_sql.database.schema import kind_of
 from translate_to_sql.database.schema import quote as always_quote
 
 COMPARE = ("=", "!=", ">", ">=", "<", "<=")
 OPERATORS = (*COMPARE, "between", "contains", "in_year", "is_empty", "not_empty")
 AGGREGATES = ("none", "count", "sum", "avg", "min", "max")
-PARTS = {" by month": "%Y-%m", " by year": "%Y"}
+PARTS = (" by month", " by year")
+# How each database writes what a plan needs. {0} is a column, ? a bound value.
+WRITTEN = {
+    "sqlite": {
+        " by month": "strftime('%Y-%m', {0})", " by year": "strftime('%Y', {0})",
+        "contains": "instr({0}, ?) > 0", "day": "date({0})",
+    },
+    "postgres": {
+        " by month": "to_char({0}, 'YYYY-MM')", " by year": "to_char({0}, 'YYYY')",
+        "contains": "strpos({0}, ?) > 0", "day": "CAST({0} AS date)",
+    },
+}  # fmt: skip
 MAX_LIMIT = 1000
-NUMBERS = ("INT", "REAL", "NUM", "DEC", "FLOA", "DOUB")
 _DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩٫", "01234567890123456789.", "٬,")
 
 
@@ -33,13 +44,18 @@ _KEYWORDS = frozenset(
     partition plan pragma preceding primary query raise range recursive references regexp reindex
     release rename replace restrict returning right rollback row rows savepoint select set table temp
     temporary then ties to transaction trigger unbounded union unique update using vacuum values view
-    virtual when where window with without""".split()
+    virtual when where window with without
+    user analyse any array asymmetric authorization binary both concurrently false fetch freeze grant ilike
+    lateral leading localtime localtimestamp only overlaps placing session_user similar some symmetric
+    tablesample trailing true variadic verbose current_user current_role current_catalog""".split()
 )
 
 
-def quote(name: str) -> str:
+def quote(name: str, dialect: str = "sqlite") -> str:
     """Quote only the names that need it, so that people can read the SQL."""
-    if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) and name.lower() not in _KEYWORDS:
+    # PostgreSQL turns unquoted names into lower case, so capitals need quotes there.
+    plain = r"[a-z_][a-z0-9_]*" if dialect == "postgres" else r"[A-Za-z_][A-Za-z0-9_]*"
+    if re.fullmatch(plain, name) and name.lower() not in _KEYWORDS:
         return name
     return always_quote(name)
 
@@ -103,7 +119,7 @@ def _column_names(catalog: Catalog) -> list[str]:
 
 def _is_number(catalog: Catalog, name: str) -> bool:
     return any(
-        any(k in c.type.upper() for k in NUMBERS)
+        kind_of(c) == "number"
         for t in catalog.tables.values()
         for c in t.columns
         if f"{t.name}.{c.name}" == name
@@ -174,6 +190,7 @@ def build_sql(plan: dict, catalog: Catalog) -> tuple[str, list]:
 class _Builder:
     def __init__(self, plan: dict, catalog: Catalog):
         self.plan, self.catalog = plan, catalog
+        self.written = WRITTEN[catalog.dialect]
         self.columns = {
             f"{t.name}.{c.name}": (t.name, c) for t in catalog.tables.values() for c in t.columns
         }
@@ -229,7 +246,7 @@ class _Builder:
             where.append(self._without(root, plan["without"]))
 
         if listing:
-            head = ", ".join(f"{_PREFIX}{quote(root)}.{quote(c.name)}" for c in self._own(root))
+            head = ", ".join(f"{_PREFIX}{self._quote(root)}.{self._quote(c.name)}" for c in self._own(root))
             head = ("DISTINCT " if repeats else "") + head
         else:
             if measured:
@@ -239,7 +256,7 @@ class _Builder:
             else:
                 value = self._count(root, repeats)
             head = ", ".join([*groups, value])
-        sql = f"SELECT {head} FROM {quote(root)}{joins}"
+        sql = f"SELECT {head} FROM {self._quote(root)}{joins}"
         if where:
             sql += " WHERE " + " AND ".join(where)
         if groups:
@@ -252,8 +269,11 @@ class _Builder:
             sql += " LIMIT ?"
             self.params.append(limit)
         if not joins and plan["without"] == "none":
-            sql = sql.replace(f"{_PREFIX}{quote(root)}.", "")
+            sql = sql.replace(f"{_PREFIX}{self._quote(root)}.", "")
         return sql.replace(_PREFIX, ""), self.params
+
+    def _quote(self, name: str) -> str:
+        return quote(name, self.catalog.dialect)
 
     def _own(self, table: str):
         return self.catalog.tables[table].columns
@@ -267,12 +287,12 @@ class _Builder:
         table = self._table(name)
         if table not in self.used:
             self.used.append(table)
-        return f"{_PREFIX}{quote(table)}.{quote(self.columns[name][1].name)}"
+        return f"{_PREFIX}{self._quote(table)}.{self._quote(self.columns[name][1].name)}"
 
     def _group(self, name: str) -> list[str]:
-        for suffix, pattern in PARTS.items():
+        for suffix in PARTS:
             if name.endswith(suffix) and name not in self.columns:
-                return [f"strftime('{pattern}', {self._column(name.removesuffix(suffix))})"]
+                return [self.written[suffix].format(self._column(name.removesuffix(suffix)))]
         owner = self._identifies(name)
         label = owner and self._label(owner)
         if self.plan["aggregate"] == "count" and self.plan["table"] in (
@@ -308,13 +328,13 @@ class _Builder:
         keys = [c.name for c in self._own(root) if c.primary_key]
         if len(keys) != 1:
             raise PlanError("This combination would count some rows more than once.")
-        return f"count(DISTINCT {_PREFIX}{quote(root)}.{quote(keys[0])})"
+        return f"count(DISTINCT {_PREFIX}{self._quote(root)}.{self._quote(keys[0])})"
 
     def _condition(self, item: dict) -> str:
         column, op = self._column(item["column"]), item["op"]
         table, found = self.columns[item["column"]]
         if (table, found.name) in self.catalog.timed and op in (*COMPARE, "between"):
-            column = f"date({column})"
+            column = self.written["day"].format(column)
         if op == "is_empty":
             return f"{column} IS NULL"
         if op == "not_empty":
@@ -326,9 +346,9 @@ class _Builder:
         if op == "between":
             return f"{column} BETWEEN ? AND ?"
         if op == "contains":
-            return f"instr({column}, ?) > 0"
+            return self.written["contains"].format(column)
         if op == "in_year":
-            return f"strftime('%Y', {column}) = ?"
+            return f"{self.written[' by year'].format(column)} = ?"
         if op not in COMPARE:
             raise PlanError(f"Unknown condition {op}.")
         if len(values) > 1:
@@ -337,9 +357,13 @@ class _Builder:
         return f"{column} {op} ?"
 
     def _value(self, name: str, raw: str, op: str):
-        kind = self.columns[name][1].type.upper()
+        kind = kind_of(self.columns[name][1])
         text = str(raw).strip()
-        numeric = any(k in kind for k in NUMBERS)
+        if kind == "boolean" and self.catalog.dialect == "postgres":
+            if text.lower() not in ("true", "false", "1", "0"):
+                raise PlanError(f"{raw!r} is neither true nor false.")
+            return text.lower() in ("true", "1")
+        numeric = kind == "number" or kind == "boolean"
         if op == "in_year" or numeric and op != "contains":
             text = text.translate(_DIGITS)
             try:
@@ -357,7 +381,7 @@ class _Builder:
             for link in owner.links:
                 pairs = list(zip(link.columns, link.ref_columns, strict=True))
                 on = " AND ".join(
-                    f"{quote(owner.name)}.{quote(a)} = {quote(link.ref_table)}.{quote(b)}"
+                    f"{self._quote(owner.name)}.{self._quote(a)} = {self._quote(link.ref_table)}.{self._quote(b)}"
                     for a, b in pairs
                 )
                 if owner.name == table:
@@ -385,10 +409,10 @@ class _Builder:
                 repeats |= many
                 table = previous
             path += reversed(steps)
-        return "".join(f" JOIN {quote(t)} ON {on}" for t, on in path), repeats
+        return "".join(f" JOIN {self._quote(t)} ON {on}" for t, on in path), repeats
 
     def _without(self, root: str, other: str) -> str:
         for there, on, many in self._edges(root):
             if there == other and many:
-                return f"NOT EXISTS (SELECT 1 FROM {quote(other)} WHERE {on})"
+                return f"NOT EXISTS (SELECT 1 FROM {self._quote(other)} WHERE {on})"
         raise PlanError(f"{other} rows do not belong to {root}.")

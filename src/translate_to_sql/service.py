@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from translate_to_sql.config import Settings, load, save
+from translate_to_sql.config import Settings, database_name, load, save
 from translate_to_sql.database.schema import DatabaseError
 from translate_to_sql.engine import Engine, Proposal, Watcher, nobody
 from translate_to_sql.language.locale import t
@@ -113,19 +113,17 @@ class Service:
 
     def health(self) -> Health:
         """Is everything a question needs in place? Messages say what to do."""
-        name = self.settings.database.name
+        name = database_name(self.settings)
         try:
             count = len(self.engine.catalog.tables)
             found = Check("database", True, t(
                     f"دیتابیس {name} باز شد؛ {count} جدول مجاز.",
                     f"Database {name} opened; {count} tables may be read.",
                 ))
+        except DatabaseError as error:
+            found = Check("database", False, error.shown or _closed(name))
         except Exception:
-            found = Check(
-                "database",
-                False,
-                _closed(name),
-            )
+            found = Check("database", False, _closed(name))
         model = self.settings.model
         try:
             installed = installed_models(self.settings.ollama_url)

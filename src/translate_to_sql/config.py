@@ -7,7 +7,16 @@ from dataclasses import dataclass, fields, replace
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from translate_to_sql.database.postgres import PostgresAddress, is_postgres
 from translate_to_sql.language.locale import t
+
+
+
+def database_name(settings: "Settings") -> str:
+    """What to call the database on the page. Never the address: it names users and hosts."""
+    if isinstance(settings.database, str):
+        return PostgresAddress.parse(settings.database).name
+    return settings.database.name
 
 
 DEFAULT_FILE = Path(__file__).resolve().parents[2] / "config.toml"
@@ -19,7 +28,7 @@ class ConfigError(Exception):
 
 @dataclass(frozen=True)
 class Settings:
-    database: Path = Path("data/shop.db")
+    database: Path | str = Path("data/shop.db")  # a file, or a postgresql:// address
     tables: tuple[str, ...] = ()
     hidden_columns: tuple[str, ...] = ()  # "table.column"
     model: str = "llama3.1:8b"
@@ -42,7 +51,10 @@ RANGES = {
 TEMPLATE = """\
 # Settings of Translate To SQL. Every value is optional.
 
-# The SQLite file. A relative path starts at the folder of this file.
+# A SQLite file, or a PostgreSQL address without the password:
+#   database = "postgresql://reader@localhost:5432/shop"
+#   database = "postgresql://reader@db.example.com/shop?schema=sales"
+# A relative path starts at the folder of this file.
 database = {database}
 
 # Tables that may be read. Empty: all, except those with a password or token column.
@@ -98,13 +110,31 @@ def load(path: Path) -> Settings:
                 "تنظیم «ollama_url» باید با http:// یا https:// شروع شود.",
                 "The setting ollama_url must start with http:// or https://.",
             ))
+    if is_postgres(settings.database):
+        check_address(settings.database)
+        return settings
     return replace(settings, database=(path.resolve().parent / settings.database).resolve())
+
+
+def check_address(url: str) -> None:
+    try:
+        PostgresAddress.parse(url)
+    except ValueError as error:
+        if "password" in str(error):
+            text = t(
+                "رمز دیتابیس را در نشانی ننویسید. برنامه هنگام شروع آن را می‌پرسد.",
+                "Do not write the password in the database address. The app asks for it at the start.",
+            )
+        else:
+            text = t("نشانی PostgreSQL درست نیست.", "The PostgreSQL address is not valid.")
+        raise ConfigError(text) from None
 
 
 def save(path: Path, settings: Settings) -> None:
     """Rewrite the whole file, so that its comments always describe it. Never half-written."""
     values = {f.name: getattr(settings, f.name) for f in fields(Settings)}
-    values["database"] = values["database"].as_posix()
+    if isinstance(settings.database, Path):
+        values["database"] = settings.database.as_posix()
     values |= {name: list(values[name]) for name in LISTS}
     # JSON strings, numbers, booleans and lists of strings are valid TOML.
     text = TEMPLATE.format(**{k: json.dumps(v, ensure_ascii=False) for k, v in values.items()})

@@ -1,6 +1,6 @@
 # Translate To SQL
 
-> Free, open-source text-to-SQL that runs on your computer. Ask a SQLite database a question in English or Persian (Farsi), read what each part of the SQL means, then run it. Read-only, with a local Ollama model, an HTTP API and an MCP server.
+> Free, open-source text-to-SQL that runs on your computer. Ask a SQLite or PostgreSQL database a question in English or Persian (Farsi), read what each part of the SQL means, then run it. Read-only, with a local Ollama model, an HTTP API and an MCP server.
 
 Test, one run, 20 Persian and 10 English questions: llama3.1:8b answered 15 and 9 correctly, with 5 wrong answers without a warning. Claude Sonnet 5.6, used only for testing: 20, 10 and 0.
 
@@ -18,5 +18,5 @@ Test, one run, 20 Persian and 10 English questions: llama3.1:8b answered 15 and 
 - Can I ask in Persian if my tables have English names? Yes. The sample shop is built that way: Persian questions, English table and column names.
 - Do I need to know SQL? No, but the explanation next to the SQL is there for a reason. The local model makes mistakes, and reading one sentence is usually enough to notice.
 - Which model does it use? llama3.1:8b through Ollama. You can choose any other model you have installed; only this one has been tested as a local model.
-- Does it work with PostgreSQL or MySQL? Not yet. It reads SQLite files.
+- Does it work with PostgreSQL or MySQL? With PostgreSQL, yes: give the address of a read-only user at the start. MySQL is not supported yet.
 - What does it cost? Nothing. The code is under the MIT licence.

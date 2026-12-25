@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Translate To SQL",
-    "description": "Turns questions in Persian or English into safe SQL for SQLite, and runs it.\n\nThe usual way: `POST /v1/questions`, show the preview, then `POST /v1/queries/run` with the same\n`sql` and `params`. Every run repeats all checks, and only one `SELECT` is possible.\n\nA question without a SQL answer (vague, refused or unsupported) is not an HTTP error: the reply is\n200 with the matching `kind`. Errors always look like `{\"error\": {\"code\", \"message\"}}`.\n\nMessages follow `Accept-Language` (`fa` or `en`); without it, the language of the question.\n",
+    "description": "Turns questions in Persian or English into safe SQL for SQLite or PostgreSQL, and runs it.\n\nThe usual way: `POST /v1/questions`, show the preview, then `POST /v1/queries/run` with the same\n`sql` and `params`. Every run repeats all checks, and only one `SELECT` is possible.\n\nA question without a SQL answer (vague, refused or unsupported) is not an HTTP error: the reply is\n200 with the matching `kind`. Errors always look like `{\"error\": {\"code\", \"message\"}}`.\n\nMessages follow `Accept-Language` (`fa` or `en`); without it, the language of the question.\n",
     "version": "1.0.0"
   },
   "paths": {
@@ -1040,6 +1040,15 @@
             "type": "string",
             "title": "Database"
           },
+          "dialect": {
+            "type": "string",
+            "enum": [
+              "sqlite",
+              "postgres"
+            ],
+            "title": "Dialect",
+            "description": "Which SQL the queries are written in"
+          },
           "tables": {
             "items": {
               "$ref": "#/components/schemas/TableBody"
@@ -1051,6 +1060,7 @@
         "type": "object",
         "required": [
           "database",
+          "dialect",
           "tables"
         ],
         "title": "SchemaBody"

@@ -2,7 +2,7 @@
 
 [Project page](https://amirhsafaei2001.github.io/translate-to-sql/) · English · [فارسی](README.fa.md)
 
-Ask a SQLite database a question in English or Persian (Farsi). You get the SQL, what each part of it means, and the rows. The language model runs on your own computer, through [Ollama](https://ollama.com).
+Ask a SQLite or PostgreSQL database a question in English or Persian (Farsi). You get the SQL, what each part of it means, and the rows. The language model runs on your own computer, through [Ollama](https://ollama.com).
 
 ![The question on one side, the SQL on the other, each clause facing its meaning](docs/assets/app-en.jpg)
 
@@ -39,10 +39,18 @@ Drop a SQLite file on `start.bat`, or name it once:
 
 The file is opened read-only and the choice is remembered.
 
+For PostgreSQL, give the address. The app asks for the password and never stores it:
+
+```
+.\start.bat postgresql://reader@localhost:5432/shop
+```
+
+The [PostgreSQL guide](guides/postgresql.md) shows how to make a read-only user first.
+
 | Command | What it does |
 |---|---|
 | `.\start.bat` | Start |
-| `.\start.bat FILE.db` | Use this file from now on |
+| `.\start.bat FILE.db` | Use this file, or `postgresql://` address, from now on |
 | `.\start.bat --check` | Check the database, Ollama and the model |
 | `.\start.bat --mcp` | Print the MCP configuration for this computer |
 | `.\start.bat --no-browser` | Start without opening the browser |
@@ -70,7 +78,7 @@ Thirty questions the model had not seen, each asked once, compared with SQL writ
 
 Our own bar was 18 of 20 in Persian, and the local model does not reach it. A few corrections made after this test are not in these numbers.
 
-Claude Sonnet was used only to test the engine; the app itself works with Ollama. With the local model, read the explanation before you run a query. It usually needs 20 to 90 seconds per question on a processor from 2013.
+The test ran on SQLite. The recorded plans of the stronger model give the same 40 Persian answers on PostgreSQL. Claude Sonnet was used only to test the engine; the app itself works with Ollama. With the local model, read the explanation before you run a query. It usually needs 20 to 90 seconds per question on a processor from 2013.
 
 [Every question with its SQL and result](reports/step-10-results.md) (report in Persian)
 
@@ -81,8 +89,8 @@ The model does not write SQL. It fills in a small plan: which table, which condi
 Every query, whoever wrote it, then passes these layers:
 
 1. A parser accepts exactly one `SELECT`.
-2. SQLite's own authorizer refuses every table, column and function that is not on the allowed list.
-3. The file is open read-only.
+2. The database itself confirms it: SQLite's authorizer, or PostgreSQL's `EXPLAIN`, must name nothing outside the allowed list.
+3. The file is open read-only, or the transaction is `READ ONLY`.
 4. Values are bound as parameters, never written into the SQL.
 5. Time and row limits.
 

@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from translate_to_sql.database.catalog import read_catalog
+from translate_to_sql.database.postgres import PostgresAddress, is_postgres, read_postgres
 from translate_to_sql.database.schema import read_schema
 from translate_to_sql.language import intent
 from translate_to_sql.language.explain import Operation, explain
@@ -27,6 +28,7 @@ from translate_to_sql.security import (
     Reason,
     SQLiteGate,
 )
+from translate_to_sql.security.postgres import PostgresGate
 
 logger = logging.getLogger("translate_to_sql.language")
 
@@ -135,17 +137,23 @@ class Proposal:
 class Engine:
     def __init__(
         self,
-        database: Path,
+        database: Path | str,
         model: Model,
         tables: list[str] | None = None,
         limits: Limits | None = None,
         hidden_columns: tuple[str, ...] = (),
     ):
-        schema = read_schema(database)
         self.model = model
-        self.gate = SQLiteGate(
-            database, AccessPolicy.from_schema(schema, tables, hidden_columns), limits
-        )
+        if is_postgres(database):
+            address = PostgresAddress.parse(database)
+            structure = read_postgres(address)
+            schema = structure.schema
+            policy = AccessPolicy.from_schema(schema, tables, hidden_columns)
+            self.gate = PostgresGate(address, structure, policy, limits)
+        else:
+            schema = read_schema(database)
+            policy = AccessPolicy.from_schema(schema, tables, hidden_columns)
+            self.gate = SQLiteGate(database, policy, limits)
         self.catalog = read_catalog(schema, self.gate)
         self._system = system_prompt(self.catalog)
         self._schema = answer_schema(self.catalog)
@@ -181,7 +189,7 @@ class Engine:
                 f"دیتابیس این پرس‌وجو را نپذیرفت. {error}",
                 f"The database did not accept this query. {error}",
             ))
-        operations, text = explain(sql, tuple(params))
+        operations, text = explain(sql, tuple(params), self.gate.dialect)
         return Proposal(
             "ready", "", sql, tuple(params), text, operations, checked.reads, tuple(warnings)
         )

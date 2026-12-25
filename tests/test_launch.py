@@ -15,7 +15,7 @@ from unittest.mock import patch
 import launch
 
 os.environ["TRANSLATE_TO_SQL_LANGUAGE"] = "fa"
-from translate_to_sql.config import load
+from translate_to_sql.config import ConfigError, load
 from tests.test_api import ApiCase
 
 ROOT = Path(launch.__file__).resolve().parent
@@ -98,6 +98,14 @@ class ChoosingDatabase(unittest.TestCase):
         self.assertFalse(settings.preview)
         # Table names of the previous database would close the new one.
         self.assertEqual((settings.tables, settings.hidden_columns), ((), ()))
+
+    def test_a_postgres_address_is_remembered_without_a_password(self):
+        launch.choose_database(self.config, "postgresql://reader@localhost/shop")
+        self.assertEqual(load(self.config).database, "postgresql://reader@localhost/shop")
+        for wrong in ("postgresql://reader:secret@localhost/shop", "postgresql://r@h/s?options=x"):
+            with self.assertRaisesRegex(ConfigError, "[آ-ی]"):
+                launch.choose_database(self.config, wrong)
+        self.assertNotIn("secret", self.config.read_text(encoding="utf-8"))
 
     def test_a_wrong_file_changes_nothing(self):
         text = self.folder / "notes.txt"

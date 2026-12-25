@@ -9,6 +9,32 @@ permissions:
   contents: read
 
 jobs:
+  postgresql:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [14, 18]
+    services:
+      postgres:
+        image: postgres:${{ matrix.version }}
+        env:
+          POSTGRES_USER: tester
+          POSTGRES_PASSWORD: only-for-tests
+        ports: ["5599:5432"]
+        options: --health-cmd "pg_isready -U tester" --health-interval 3s --health-retries 20
+    env:
+      TEST_POSTGRES_URL: postgresql://tester@127.0.0.1:5599/postgres
+      PGPASSWORD: only-for-tests
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Attacks and answers on a real server
+        run: python -X utf8 -m unittest tests.test_postgres
   test:
     strategy:
       fail-fast: false

@@ -1,6 +1,9 @@
 # Settings of Translate To SQL. Every value is optional.
 
-# The SQLite file. A relative path starts at the folder of this file.
+# A SQLite file, or a PostgreSQL address without the password:
+#   database = "postgresql://reader@localhost:5432/shop"
+#   database = "postgresql://reader@db.example.com/shop?schema=sales"
+# A relative path starts at the folder of this file.
 database = "data/shop.db"
 
 # Tables that may be read. Empty: all, except those with a password or token column.

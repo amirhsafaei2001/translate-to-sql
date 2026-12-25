@@ -127,6 +127,8 @@ BOUNDED_FUNCTIONS = {
 class SQLiteGate:
     """Runs read-only queries on one database file. Safe to share between threads."""
 
+    dialect = "sqlite"
+
     def __init__(self, path: Path, policy: AccessPolicy, limits: Limits | None = None):
         self.path = Path(path)
         self.policy = policy

@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from translate_to_sql.config import database_name
 from translate_to_sql.engine import MAX_QUESTION, Proposal
 from translate_to_sql.security import Limits, QueryResult
 from translate_to_sql.service import Service
@@ -151,13 +152,15 @@ class TableBody(BaseModel):
 
 class SchemaBody(BaseModel):
     database: str
+    dialect: Literal["sqlite", "postgres"] = Field(description="Which SQL the queries are written in")
     tables: list[TableBody]
 
     @classmethod
     def of(cls, service: Service) -> "SchemaBody":
         catalog = service.engine.catalog
         return cls(
-            database=service.settings.database.name,
+            database=database_name(service.settings),
+            dialect=service.engine.gate.dialect,
             tables=[
                 TableBody(
                     name=table.name,

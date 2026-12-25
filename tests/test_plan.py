@@ -156,6 +156,22 @@ class Plans(unittest.TestCase):
         self.assertIn('"group", "a b", "x;--", "1st" FROM "order"', sql)
         self.assertEqual(gate.run(sql, params).rows, (("g", "b", "x", "1"),))
 
+    def test_a_view_over_a_closed_table_is_left_out(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name) / "v.db"
+        with closing(sqlite3.connect(path)) as conn:
+            conn.executescript(
+                """CREATE TABLE users (name TEXT, password TEXT); CREATE TABLE items (kind DATE);
+                INSERT INTO items VALUES ('2025-01-02');
+                CREATE VIEW leak AS SELECT password AS word FROM users;
+                CREATE VIEW kinds AS SELECT kind FROM items;"""
+            )
+        schema = read_schema(path)
+        catalog = read_catalog(schema, SQLiteGate(path, AccessPolicy.from_schema(schema)))
+        self.assertEqual(set(catalog.tables), {"items", "kinds"})
+        self.assertIn(("items", "kind"), catalog.dates)  # declared DATE, stored as text
+
     def test_missing_related_rows_and_months(self):
         idle = self.rows(plan("customers", without="orders"))
         direct = "SELECT count(*) FROM customers WHERE id NOT IN (SELECT customer_id FROM orders)"

@@ -21,7 +21,7 @@ logger = logging.getLogger("translate_to_sql.mcp")
 
 DEFAULT_ROWS = 100
 INSTRUCTIONS = """\
-Read-only access to one SQLite database, for questions in Persian or English.
+Read-only access to one SQLite or PostgreSQL database (get_schema names the dialect), for questions in Persian or English.
 
 Usual order: question_to_sql, show the user the SQL and its explanation, then
 run_select with exactly that sql and params. {approval}
@@ -46,7 +46,7 @@ READ_ONLY = ToolAnnotations(
     read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
 )
 
-Sql = Annotated[Text, Field(description="One SQLite SELECT, with ? in place of each value")]
+Sql = Annotated[Text, Field(description="One SELECT in the dialect of the database, with ? in place of each value")]
 Params = Annotated[
     list[Value], Field(max_length=100, description="Values for the ? placeholders, in order")
 ]
@@ -167,8 +167,8 @@ def _explained(function):
                 f"model_unavailable: {error} Only question_to_sql needs the model. You can still "
                 "read get_schema, write the SELECT yourself, and use preview_query and run_select."
             )
-        except DatabaseError:
-            text = "database_unavailable: The database cannot be opened. Check the settings."
+        except DatabaseError as error:
+            text = f"database_unavailable: The database cannot be opened. {error} Check the settings."
         except Busy:
             text = "busy: Too many requests at once. Try again shortly."
         except Exception as error:

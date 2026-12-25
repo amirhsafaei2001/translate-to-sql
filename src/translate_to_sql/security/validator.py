@@ -37,14 +37,7 @@ def ascii_lower(name: str) -> str:
 
 def validate_select(sql: str, params: tuple | list, limits: Limits) -> ValidSelect:
     """Raise QueryRejected unless `sql` is one SELECT whose placeholders fit `params`."""
-    if not sql.strip():
-        raise QueryRejected(Reason.EMPTY, "The query is empty.")
-    if len(sql) > limits.sql_chars:
-        raise QueryRejected(
-            Reason.TOO_LONG, f"The query is longer than {limits.sql_chars} characters."
-        )
-    if "\x00" in sql or not _is_unicode(sql):
-        raise QueryRejected(Reason.SYNTAX, "The query contains an invalid character.")
+    check_text(sql, limits)
     try:
         statements = [s for s in sqlglot.parse(sql, read="sqlite") if s is not None]
     except (SqlglotError, RecursionError):
@@ -66,7 +59,7 @@ def validate_select(sql: str, params: tuple | list, limits: Limits) -> ValidSele
             raise QueryRejected(Reason.PARAMETERS, "Use only ? as a placeholder.")
         elif isinstance(node, exp.Placeholder):
             placeholders += 1
-        elif isinstance(node, exp.Ordered | exp.Group) and _has_bound_key(node):
+        elif isinstance(node, exp.Ordered | exp.Group) and has_bound_key(node):
             raise QueryRejected(
                 Reason.PARAMETERS, "A placeholder cannot stand for a column to sort or group by."
             )
@@ -75,20 +68,31 @@ def validate_select(sql: str, params: tuple | list, limits: Limits) -> ValidSele
         raise QueryRejected(Reason.SYNTAX, "This is not a valid SQL query.")
     if not allowed:
         raise QueryRejected(Reason.NOT_SELECT, "Only SELECT queries are allowed.")
-    _check_values(params, placeholders, limits)
+    check_values(params, placeholders, limits)
     return ValidSelect(root, frozenset(ctes))
 
 
-def _has_bound_key(clause: exp.Ordered | exp.Group) -> bool:
+def check_text(sql: str, limits: Limits) -> None:
+    if not sql.strip():
+        raise QueryRejected(Reason.EMPTY, "The query is empty.")
+    if len(sql) > limits.sql_chars:
+        raise QueryRejected(
+            Reason.TOO_LONG, f"The query is longer than {limits.sql_chars} characters."
+        )
+    if "\x00" in sql or not _is_unicode(sql):
+        raise QueryRejected(Reason.SYNTAX, "The query contains an invalid character.")
+
+
+def has_bound_key(clause: exp.Ordered | exp.Group, placeholder: type = exp.Placeholder) -> bool:
     """SQLite reads a bound sort or group key as a constant and silently ignores it."""
     keys = [clause.this] if isinstance(clause, exp.Ordered) else clause.expressions
     return any(
-        key.find(exp.Placeholder) and not key.find(exp.Column, exp.Star, exp.AggFunc)
+        key.find(placeholder) and not key.find(exp.Column, exp.Star, exp.AggFunc)
         for key in keys
     )
 
 
-def _check_values(params: tuple | list, placeholders: int, limits: Limits) -> None:
+def check_values(params: tuple | list, placeholders: int, limits: Limits) -> None:
     if not isinstance(params, tuple | list):
         raise QueryRejected(Reason.PARAMETERS, "Parameters must be a list.")
     if len(params) != placeholders:

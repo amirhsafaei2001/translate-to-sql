@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException
 
+from translate_to_sql.config import database_name
 from translate_to_sql.database.schema import DatabaseError
 from translate_to_sql.engine import rejection
 from translate_to_sql.language.locale import t
@@ -40,7 +41,7 @@ logger = logging.getLogger("translate_to_sql.api")
 WEB = Path(__file__).resolve().parents[3] / "web"
 
 ABOUT = """\
-Turns questions in Persian or English into safe SQL for SQLite, and runs it.
+Turns questions in Persian or English into safe SQL for SQLite or PostgreSQL, and runs it.
 
 The usual way: `POST /v1/questions`, show the preview, then `POST /v1/queries/run` with the same
 `sql` and `params`. Every run repeats all checks, and only one `SELECT` is possible.
@@ -159,7 +160,7 @@ def create_app(service: Service) -> FastAPI:
         return SettingsBody(
             preview=s.preview,
             model=s.model,
-            database=s.database.name,
+            database=database_name(s),
             limits=LimitsBody(seconds=s.max_seconds, rows=s.max_rows),
             statements=[StatementBody(**vars(p)) for p in statements.POLICIES.values()],
             statements_locked=True,
@@ -226,7 +227,7 @@ def _describe(error: Exception) -> tuple | None:
             return 422, "unknown_model", t("این مدل در Ollama نصب نیست.", "This model is not installed in Ollama."), None
         case DatabaseError():
             text = t("دیتابیس باز نشد. مسیر فایل و نام جدول‌ها و ستون‌ها را در تنظیمات بررسی کنید.", "The database did not open. Check its path and the table and column names in the settings.")
-            return 503, "database_unavailable", text, None
+            return 503, "database_unavailable", error.shown or text, None
         case Busy():
             text = t("درخواست‌های هم‌زمان زیاد است. کمی بعد دوباره تلاش کنید.", "Too many requests at once. Try again shortly.")
             return 429, "busy", text, None

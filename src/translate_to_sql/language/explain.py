@@ -33,20 +33,20 @@ class Operation:
     meaning: str
 
 
-def explain(sql: str, params: tuple) -> tuple[tuple[Operation, ...], str]:
+def explain(sql: str, params: tuple, dialect: str = "sqlite") -> tuple[tuple[Operation, ...], str]:
     """Operations in reading order, and one paragraph. `sql` must be validated."""
-    tree = sqlglot.parse_one(_with_values(sql, params), read="sqlite")
+    tree = sqlglot.parse_one(_with_values(sql, params, dialect), read=dialect)
     if len(list(tree.find_all(exp.Table))) == 1:
         for column in tree.find_all(exp.Column):
             column.set("table", None)  # one table: repeating its name is noise
-    operations = _operations(tree)
+    operations = _operations(tree, dialect)
     return operations, " ".join(f"{o.meaning}." for o in operations)
 
 
-def _with_values(sql: str, params: tuple) -> str:
+def _with_values(sql: str, params: tuple, dialect: str) -> str:
     """For display only: the text with its bound values. This text is never run."""
     parts, position, values = [], 0, iter(params)
-    for token in sqlglot.tokenize(sql, read="sqlite"):
+    for token in sqlglot.tokenize(sql, read=dialect):
         if token.token_type is TokenType.PLACEHOLDER:
             parts += [sql[position : token.start], _literal(next(values))]
             position = token.end + 1
@@ -61,24 +61,24 @@ def _literal(value) -> str:
     return str(int(value)) if isinstance(value, bool) else repr(value)
 
 
-def _operations(tree: exp.Expression) -> tuple[Operation, ...]:
+def _operations(tree: exp.Expression, dialect: str) -> tuple[Operation, ...]:
     if isinstance(tree, exp.Subquery):
-        return _operations(tree.this)
+        return _operations(tree.this, dialect)
     if isinstance(tree, exp.SetOperation):
         name = type(tree).__name__.upper()
         text = t("نتیجهٔ دو پرس‌وجو را با هم ترکیب می‌کند", "Combine the results of two queries")
-        return (*_operations(tree.left), Operation(name, name, text), *_operations(tree.right))
+        return (*_operations(tree.left, dialect), Operation(name, name, text), *_operations(tree.right, dialect))
     found = []
 
     def add(name: str, node, meaning: str) -> None:
-        detail = node if isinstance(node, str) else node.sql(dialect="sqlite")
+        detail = node if isinstance(node, str) else node.sql(dialect=dialect)
         found.append(Operation(name, detail, meaning))
 
     if with_ := tree.args.get("with_"):
         names = t("، ", ", ").join(c.alias for c in with_.expressions)
         add("WITH", with_, t(f"ابتدا نتیجهٔ موقت {names} را می‌سازد", f"First build {names}"))
     source = tree.args.get("from_")
-    shown = "، ".join(e.sql(dialect="sqlite") for e in tree.expressions)
+    shown = "، ".join(e.sql(dialect=dialect) for e in tree.expressions)
     origin = t(" از {}", " from {}").format(_source(source.this)) if source else ""
     distinct = t(" بدون ردیف تکراری", ", without repeats") if tree.args.get("distinct") else ""
     meaning = t(
@@ -87,7 +87,7 @@ def _operations(tree: exp.Expression) -> tuple[Operation, ...]:
     add("SELECT", f"SELECT {shown}", meaning)
     if joins := tree.args.get("joins"):
         tables = t("، ", ", ").join(_source(j.this) for j in joins)
-        text = "; ".join(j.sql(dialect="sqlite").strip() for j in joins)
+        text = "; ".join(j.sql(dialect=dialect).strip() for j in joins)
         add(
             "JOIN",
             text,
@@ -145,6 +145,8 @@ def _name(node: exp.Expression) -> str:
         return _name(node.this)
     if isinstance(node, exp.Column):
         return node.name if not node.table else f"{node.table}.{node.name}"
+    if isinstance(node, exp.Cast | exp.Date | exp.TsOrDsToDate):
+        return _name(node.this)
     for kind, words in CALCULATIONS.items():
         if isinstance(node, kind):
             word = t(*words)
@@ -154,7 +156,7 @@ def _name(node: exp.Expression) -> str:
             return f"{word} {t('ردیف‌ها', 'rows')}" if isinstance(inside, exp.Star) else f"{word} {_name(inside)}"
     text = node.sql(dialect="sqlite")
     column = node.find(exp.Column)
-    if column and text.upper().startswith("STRFTIME"):
+    if column and isinstance(node, exp.TimeToStr) or text.upper().startswith("STRFTIME"):
         if "'%Y-%m'" in text:
             return t("ماهِ {}", "month of {}").format(_name(column))
         if "'%Y'" in text:

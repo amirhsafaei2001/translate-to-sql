@@ -2,6 +2,8 @@
 
     start               start with the current database (at first, the sample)
     start my-data.db    use this SQLite file from now on
+    start postgresql://reader@host/shop
+                        use this PostgreSQL database; the password is asked for, never stored
     start --check       only check, and say what is missing
     start --mcp         print the MCP configuration for this computer
 
@@ -10,6 +12,7 @@ Everything is installed inside the project's own .venv folder.
 """
 
 import argparse
+import getpass
 import hashlib
 import json
 import locale
@@ -102,9 +105,15 @@ def _run(command: list[str]) -> subprocess.CompletedProcess:
 def choose_database(config: Path, name: str) -> None:
     from dataclasses import replace
 
-    from translate_to_sql.config import load, save
+    from translate_to_sql.config import check_address, load, save
+    from translate_to_sql.database.postgres import is_postgres
     from translate_to_sql.database.schema import DatabaseError, read_schema
 
+    if is_postgres(name):
+        settings = replace(load(config), database=name, tables=(), hidden_columns=())
+        check_address(name)
+        save(config, settings)
+        return
     path = Path(name).resolve()
     try:
         tables = read_schema(path).tables
@@ -113,6 +122,23 @@ def choose_database(config: Path, name: str) -> None:
     if not tables:
         raise Stop(t(f"«{path.name}» هیچ جدولی ندارد.", f"{path.name} has no tables."))
     save(config, replace(load(config), database=path, tables=(), hidden_columns=()))
+
+
+def ask_password(config: Path) -> None:
+    """Ask for the PostgreSQL password if nothing else provides it. It lives in memory only."""
+    from translate_to_sql.config import load
+    from translate_to_sql.database.postgres import PASSWORD, PostgresAddress, connect, is_postgres
+    from translate_to_sql.database.schema import DatabaseError
+
+    database = load(config).database
+    if not is_postgres(database) or os.environ.get(PASSWORD) or not sys.stdin.isatty():
+        return
+    try:
+        connect(PostgresAddress.parse(database)).close()  # a password file may already be enough
+    except DatabaseError:
+        name = PostgresAddress.parse(database).name
+        prompt = t(f"رمز دیتابیس {name} (نمایش داده نمی‌شود): ", f"Password for {name} (not shown): ")
+        os.environ[PASSWORD] = getpass.getpass(prompt)
 
 
 def prepare_sample(config: Path) -> None:
@@ -164,6 +190,7 @@ def start(options: argparse.Namespace) -> int:
             print(mcp_configuration(ROOT))
             return 0
         prepare_sample(config)
+        ask_password(config)
         if options.check:
             checks = Service(config).health().checks
             for check in checks:
@@ -185,7 +212,7 @@ def start(options: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="start", description="Translate To SQL")
-    parser.add_argument("database", nargs="?", help="SQLite file to use from now on")
+    parser.add_argument("database", nargs="?", help="SQLite file or postgresql:// address to use from now on")
     parser.add_argument("--check", action="store_true", help="only check the prerequisites")
     parser.add_argument("--mcp", action="store_true", help="print the MCP configuration")
     parser.add_argument("--no-browser", action="store_true", help="do not open the page")
