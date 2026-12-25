@@ -27,13 +27,14 @@ UNITS = (
     r"|تعداد (?:فروش|فروخته)|چند عدد (?:فروخته|فروش|سفارش)"
     r"|units?|pieces|best ?selling|most sold"
 )
-SOLD_OUT = r"(?<!\w)(?:نا ?موجود(?!\w)|موجودی (?:ندار|نداشت)|موجود نیست)|\b(?:out of stock|sold out)\b"
+NOT_HAVING = r" ?(?:خود |شان |را |ای )*(?:ندار|نداشت|نداده|نگرفت|ثبت نکرد|ثبت نشد|وارد نشد|خالی|مشخص نیست|نامشخص)"
+SOLD_OUT = r"(?<!\w)(?:نا ?موجود(?!\w| ?نیست| ?نباش)|موجودی (?:ندار|نداشت)|موجود نیست)|\b(?:out of stock|sold out)\b"
 _HIGH_FIRST = r"از (?:بیشترین|زیاد|گران ?ترین|گران|بالاترین|بالا|بزرگ ?ترین|بزرگ|جدید ?ترین|جدید) به|(?:highest|most|largest|newest) first|descending"
 _LOW_FIRST = r"از (?:کمترین|کم|ارزان ?ترین|ارزان|پایین ?ترین|پایین|کوچک ?ترین|کوچک|قدیمی ?ترین|قدیمی) به|(?:lowest|least|smallest|oldest) first|ascending"
 _LOW = r"کمترین|کم ?فروش|پایین ?ترین|ارزان ?ترین|کوچک ?ترین|lowest|least|fewest|cheapest|smallest"
 _HIGH = r"بیشترین|پر ?فروش ?ترین|بالاترین|گران ?ترین|بزرگ ?ترین|highest|most|largest|biggest"
 KNOWN_WORDS = frozenset(
-    """را رو به از در با و یا که این آن هر همه تمام ها های ی ای من برای تا هم نام ببر بگو بده بدهید
+    """تاریخ تاریخی روزی زمانی ثبت را رو به از در با و یا که این آن هر همه تمام ها های ی ای من برای تا هم نام ببر بگو بده بدهید
     نشان نمایش دهید فهرست لیست کن کنید است هست هستند بود بوده اند ام چیست چه چقدر چند چندتا کدام کدامند
     کیست کسانی کسی دارد دارند داریم داشته داشت داشتند شده شد می شود تعداد شمار مجموع مجموعا جمع میانگین
     متوسط بیشترین کمترین بالاترین پایین بالا ترین تر گران ارزان زیاد کم بیشتر کمتر اول آخر آخرین اولین
@@ -191,6 +192,10 @@ class Links:
         # "Which products have the highest price in each category": one result per category.
         return list(dict.fromkeys(each_of or found))[:2]
 
+    @property
+    def _each(self) -> bool:
+        return has_word(_EACH, self.text)
+
     @cached_property
     def period(self) -> str | None:
         """"month" or "year", if the question wants one result for each."""
@@ -219,7 +224,7 @@ class Links:
     def correct(self, plan: dict) -> dict:
         """The plan with every link that the question settles."""
         plan = {**plan, "filters": [dict(f) for f in plan["filters"]], "group_by": list(plan["group_by"])}
-        for step in (self._invented, self._dates, self._sold_out, self._calculation, self._measure, self._grouping, self._direction):
+        for step in (self._invented, self._dates, self._sold_out, self._missing, self._latest, self._calculation, self._measure, self._grouping, self._direction):
             step(plan)
         return plan
 
@@ -263,6 +268,7 @@ class Links:
                     if item["column"] in dates:
                         item["column"] = meant
             plan["group_by"] = [self._moved(name, meant, dates) for name in plan["group_by"]]
+        self._around_a_year(plan, dates, years)
         # One month of one year is a fixed range; small models write it in many wrong ways.
         days = [n for n in self.stated if n not in years and n <= 31]
         if len(self.months) != 1 or len(years) != 1 or has_word(r"قبل|بعد|پیش از|پس از|تا|before|after|until|since", self.text):
@@ -277,6 +283,57 @@ class Links:
         plan["filters"].append({"column": column, "op": "between", "values": span})
         if not self.period:
             plan["group_by"] = [g for g in plan["group_by"] if not g.startswith(f"{column} by ")]
+
+    def _around_a_year(self, plan: dict, dates: set[str], years: list[int]) -> None:
+        """"After 2024" begins in 2025, "from 2024 on" in 2024."""
+        if len(years) != 1 or self.months:
+            return
+        year = years[0]
+        for words, op, first in (
+            (rf"(?:بعد|پس) از (?:سال )?{year}|after {year}", ">=", year + 1),
+            (rf"(?:قبل|پیش) از (?:سال )?{year}|before {year}", "<", year),
+            (rf"از (?:سال )?{year} به بعد|از ابتدای (?:سال )?{year}|since {year}|from {year} on(?:wards)?", ">=", year),
+            (rf"تا (?:پایان|آخر|انتهای) (?:سال )?{year}|(?:until|by) the end of {year}", "<", year + 1),
+        ):
+            if has_word(words, self.text):
+                used = {f["column"] for f in plan["filters"] if f["column"] in dates}
+                own = [d for d in dates if d.startswith(f"{plan['table']}.")]
+                column = used.pop() if len(used) == 1 else self.date_column or (own[0] if len(own) == 1 else None)
+                if column and not used:
+                    plan["filters"] = [f for f in plan["filters"] if f["column"] != column]
+                    plan["filters"].append({"column": column, "op": op, "values": [f"{first}-01-01"]})
+                return
+
+    def _missing(self, plan: dict) -> None:
+        """"بیمه ندارند" is an empty cell; "سفارشی ندارند" is a table without rows for them."""
+        optional = {f"{t.name}.{c.name}" for t in self.tables for c in t.columns if c.nullable}
+        for term in self.terms:
+            before, after = self.text[: term.start].rstrip(), self.text[term.end :]
+            no = re.match(NOT_HAVING, after) or re.search(r"(?<!\w)(?:بدون|فاقد|without|no|without any)$", before)
+            if term.name in optional and no and not self._named_value(term.name):
+                plan["filters"] = [f for f in plan["filters"] if f["column"] != term.name]
+                plan["filters"].append({"column": term.name, "op": "is_empty", "values": []})
+            elif term.is_table and no and plan["without"] == "none" and term.name != plan["table"]:
+                neighbours = {link.ref_table for link in self.catalog.tables[term.name].links}
+                if plan["table"] in neighbours:
+                    plan["without"] = term.name
+                    plan["filters"] = [f for f in plan["filters"] if not f["column"].startswith(f"{term.name}.")]
+
+    def _named_value(self, name: str) -> bool:
+        values = self.catalog.values.get(tuple(name.split(".", 1)), ())
+        return any(mentions(v, self.text) for v in values)
+
+    def _latest(self, plan: dict) -> None:
+        """"آخرین سفارش در چه تاریخی": the latest or earliest date itself."""
+        late, early = has_word("آخرین|جدیدترین|جدید ترین|latest|last|newest", self.text), has_word("اولین|قدیمی ?ترین|earliest|first|oldest", self.text)
+        if late == early or not has_word("چه (?:تاریخی|روزی|زمانی)|کی|when|what date|which date", self.text) or self.groups:
+            return
+        named = [t.name for t in self.terms if t.is_table]
+        dates = [f"{t}.{c}" for t, c in self.catalog.dates if named and t == named[0]]
+        column = self.date_column or (dates[0] if len(dates) == 1 else None)
+        if column:
+            plan |= {"table": column.partition(".")[0], "aggregate": "max" if late else "min",
+                     "aggregate_column": column, "group_by": [], "sort": "none", "limit": 0}  # fmt: skip
 
     @staticmethod
     def _moved(name: str, meant: str, dates: set[str]) -> str:
@@ -297,7 +354,13 @@ class Links:
         if self.quantity and (plan["aggregate"] == "count" or plan["aggregate"] == "sum" and explicit):
             plan |= {"aggregate": "sum", "aggregate_column": self.quantity}
             return
-        total = has_word("مجموع|جمع|total|sum", self.text)
+        # "The city with the highest sales" adds the orders up; it does not look for one order.
+        single = has_word(r"(?:بزرگ|گران|کوچک|ارزان) ?ترین|یک سفارش|تک|largest|biggest|single", self.text)
+        additive = set(parts_of(plan["aggregate_column"].partition(".")[2])) & {"amount", "total", "revenue", "fee", "cost", "sale", "quantity"}
+        ranked = self.groups and not self._each and has_word(f"{_LOW}|{_HIGH}", self.text)
+        if ranked and additive and not single and plan["aggregate"] in ("max", "min"):
+            plan["aggregate"] = "sum"
+        total = has_word("مجموع|جمع|کل (?:مبلغ|فروش|درآمد|هزینه|موجودی)|(?:مبلغ|فروش|درآمد|هزینه) کل|total|sum", self.text)
         mean = has_word("میانگین|متوسط|معدل|average|mean", self.text)
         if total != mean and self.kinds.get(plan["aggregate_column"]) == "number" and plan["aggregate_column"] not in self.keys:
             plan["aggregate"] = "sum" if total else "avg"

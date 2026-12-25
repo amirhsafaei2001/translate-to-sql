@@ -45,9 +45,9 @@ SHOP4 = (
            GROUP BY c.city ORDER BY 2 DESC LIMIT 1""", ordered=True, required=(0,)),
     Question("U16", "rank", "ده محصول ارزان‌قیمت اول را به ترتیب قیمت نشان بده.",
         "SELECT name, price FROM products ORDER BY price LIMIT 10", ordered=True, required=(0,)),
-    Question("U17", "rank", "دو مشتری که بیشترین سفارش را داده‌اند چه کسانی هستند؟",
-        """SELECT c.full_name, count(*) FROM orders o JOIN customers c ON c.id = o.customer_id
-           GROUP BY c.id ORDER BY 2 DESC LIMIT 2""", ordered=True, required=(0,)),
+    Question("U17", "rank", "چهار مشتری که بیشترین مبلغ سفارش را داشته‌اند چه کسانی هستند؟",
+        """SELECT c.full_name, sum(o.total_amount) FROM orders o JOIN customers c ON c.id = o.customer_id
+           GROUP BY c.id ORDER BY 2 DESC LIMIT 4""", ordered=True, required=(0,)),
     Question("U18", "rank", "وضعیت‌های سفارش را بر اساس تعداد، از کم به زیاد مرتب کن.",
         "SELECT status, count(*) FROM orders GROUP BY status ORDER BY 2", ordered=True, required=(0,)),
     Question("U19", "rank", "کم‌فروش‌ترین دسته از نظر تعداد کالای فروخته‌شده کدام است؟",

@@ -1,4 +1,5 @@
-Written after the third set was run, before the changes that followed it (engine: 22b2ab2).
-f1bebbd54856e568a656b7c6452d4d59280d033ef4eac77c8d50a8f8547b6e13 *acceptance/questions4.py
+Written after the third set was run and before the changes that followed it.
+U17 was replaced after those changes were written, but before any model saw the set: its reference had a tie.
+24425053b81fa72cb9cd208b79218fcf8df224b470d3ee7f2f21c2f95f62f030 *acceptance/questions4.py
 df8b5f3dbdcce981425464e2402ac1ecda52c9bebb8cef19e755f9fa1a42ceb4 *acceptance/clinic.py
 6fb3ffd4a6c226ae7dc4780481743ffef2af21c2b3c5db30d324e91d8026b858 *acceptance/grading.py

@@ -239,6 +239,15 @@ class _Check:
                 _not_asked(t(f"بدون {plan['without']}", f"without {plan['without']}")),
                 'Nothing in the question asks for missing rows. Set without to "none".',
             )
+        negative = plan["without"] != "none" or any(
+            f["op"] in ("is_empty", "!=") or f["values"] in (["0"], ["false"]) for f in plan["filters"]
+        )
+        if not negative and (match := re.search(rf"{_NEGATION}\w*", text)):
+            self._add(
+                _ignored(match[0]),
+                f'The question says "{match[0]}", but no part of the plan is negative. '
+                "Use op is_empty for a missing value, or without for missing rows.",
+            )
         if function != "none" and not plan["group_by"] and has_word("هر(?! دو)|به تفکیک|each|per", text):
             self._add(
                 t(

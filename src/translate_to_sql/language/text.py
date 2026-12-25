@@ -127,6 +127,8 @@ GLOSSARY = (
     ("نظر|نظرات", "review comment"),
 )  # fmt: skip
 SUFFIX = r"(?: ?(?:هایی|های|ها|ی|ای))?"  # plural and "a ... that"
+_ONE = rf"\d+(?:\.\d+)?|{'|'.join(_WORDS)}"
+_RANGE = re.compile(rf"(?<!\w)(بین|از|between|from) ({_ONE}) (تا|الی|و|to|and) ({_ONE}) ({'|'.join(SCALES)})(?!\w)")
 _NOUN = "|".join(words for words, _ in GLOSSARY)
 
 
@@ -143,6 +145,8 @@ def has_word(pattern: str, text: str) -> bool:
 def numbers(text: str) -> list[float]:
     """The numbers a text states, in digits or words. "یک" alone is an article, not a number."""
     text = re.sub(r"(?<=\d)[,٬،](?=\d{3})", "", normalize(text))
+    # "بین یک تا سه میلیون" speaks of one million too.
+    text = _RANGE.sub(lambda m: f"{m[1]} {m[2]} {m[5]} {m[3]} {m[4]} {m[5]}", text)
     tokens = re.findall(r"\d+(?:\.\d+)?|[^\W\d_]+", text)
     found: list[float] = []
     total, current, joinable = 0.0, None, False  # joinable: "بیست" or "میلیون" may continue

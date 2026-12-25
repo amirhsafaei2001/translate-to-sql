@@ -7,6 +7,7 @@ from pathlib import Path
 from acceptance.clinic import build as build_clinic
 from sample.build import build
 from translate_to_sql.engine import Engine
+from translate_to_sql.language.grounding import find_problems
 from translate_to_sql.language.links import Links, parts_of
 from translate_to_sql.language.text import mentioned_values
 
@@ -117,6 +118,39 @@ class Corrections(LinkCase):
                        group_by=["customers.id"], limit=5, filters=[status])  # fmt: skip
         self.assertEqual(self.correct("پنج مشتری با بیشترین مجموع مبلغ سفارش", ranking)["filters"], [])
         self.assertEqual(self.correct("پنج مشتری با بیشترین مجموع مبلغ سفارش موفق", ranking)["filters"], [status])
+
+    def test_years_around_a_date(self):
+        wrong = plan("customers", filters=[{"column": "customers.registered_on", "op": ">", "values": ["2024-01-01"]}])
+        for question, op, day in (
+            ("مشتریانی که بعد از سال ۲۰۲۴ ثبت‌نام کرده‌اند", ">=", "2025-01-01"),
+            ("مشتریانی که قبل از سال ۲۰۲۴ ثبت‌نام کرده‌اند", "<", "2024-01-01"),
+            ("مشتریانی که از سال ۲۰۲۴ به بعد ثبت‌نام کرده‌اند", ">=", "2024-01-01"),
+            ("customers who registered after 2024", ">=", "2025-01-01"),
+        ):
+            with self.subTest(question):
+                [item] = self.correct(question, wrong)["filters"]
+                self.assertEqual((item["op"], item["values"]), (op, [day]))
+
+    def test_what_is_missing(self):
+        fixed = self.correct("بیمارانی که بیمه ندارند", plan("patients"), self.clinic)
+        self.assertEqual((fixed["filters"][0]["column"], fixed["filters"][0]["op"]), ("patients.insurance", "is_empty"))
+        self.assertEqual(self.correct("مشتریانی که هیچ سفارشی ندارند", plan("customers"))["without"], "orders")
+        in_stock = plan("products", filters=[{"column": "products.stock", "op": ">", "values": ["0"]}])
+        self.assertEqual(self.correct("محصولاتی که ناموجود نیستند", in_stock), in_stock)
+
+    def test_a_missed_negation_is_never_silent(self):
+        question = "سفارش‌هایی که تحویل نشده‌اند"
+        self.assertTrue(find_problems(plan("orders"), question, self.shop))
+        right = plan("orders", filters=[{"column": "orders.status", "op": "!=", "values": ["delivered"]}])
+        self.assertEqual(find_problems(right, question, self.shop), [])
+
+    def test_the_latest_date_and_the_highest_total(self):
+        fixed = self.correct("آخرین سفارش در چه تاریخی ثبت شده است؟", plan("orders", limit=1))
+        self.assertEqual((fixed["aggregate"], fixed["aggregate_column"], fixed["limit"]), ("max", "orders.order_date", 0))
+        single = plan("orders", aggregate="max", aggregate_column="orders.total_amount", group_by=["customers.city"], sort="highest", limit=1)
+        self.assertEqual(self.correct("کدام شهر بیشترین مبلغ سفارش را داشته؟", single)["aggregate"], "sum")
+        for question in ("بزرگ‌ترین سفارش کدام شهر بوده است؟", "بیشترین مبلغ سفارش هر شهر"):
+            self.assertEqual(self.correct(question, single)["aggregate"], "max")
 
     def test_two_readings_change_nothing(self):
         def where(column, *values, op="in_year"):
