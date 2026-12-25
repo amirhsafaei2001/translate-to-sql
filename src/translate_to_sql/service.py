@@ -68,6 +68,7 @@ class Service:
                         list(s.tables) or None,
                         Limits(seconds=s.max_seconds, rows=s.max_rows),
                         s.hidden_columns,
+                        s.words,
                     )
                 except ValueError:
                     raise DatabaseError("A table or column in the settings does not exist.") from None

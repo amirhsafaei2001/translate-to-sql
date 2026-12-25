@@ -17,6 +17,7 @@ from translate_to_sql.database.schema import read_schema
 from translate_to_sql.language import intent
 from translate_to_sql.language.explain import Operation, explain
 from translate_to_sql.language.grounding import find_doubts, find_problems
+from translate_to_sql.language.links import Links, with_words
 from translate_to_sql.language.locale import current, language_of, t, use
 from translate_to_sql.language.model import Model
 from translate_to_sql.language.plan import PlanError, build_sql, tidy_plan
@@ -146,6 +147,7 @@ class Engine:
         tables: list[str] | None = None,
         limits: Limits | None = None,
         hidden_columns: tuple[str, ...] = (),
+        words: tuple[str, ...] = (),
     ):
         self.model = model
         if is_server(database):
@@ -159,7 +161,7 @@ class Engine:
             schema = read_schema(database)
             policy = AccessPolicy.from_schema(schema, tables, hidden_columns)
             self.gate = SQLiteGate(database, policy, limits)
-        self.catalog = read_catalog(schema, self.gate)
+        self.catalog = with_words(read_catalog(schema, self.gate), words)
         self._system = system_prompt(self.catalog)
         self._schema = answer_schema(self.catalog)
 
@@ -212,6 +214,7 @@ class Engine:
         if stopped := self._before_model(question, clarification):
             return stopped
         whole = f"{question} {clarification}".strip()
+        links = Links(whole, self.catalog)
         messages = [
             {"role": "user", "content": user_message(question, clarification, self.catalog)}
         ]
@@ -232,7 +235,7 @@ class Engine:
                     return self._stop("unsupported", _not_in_data(), "not_in_data")
                 if status != "ok":
                     return self._stop("clarify", _unclear(), "unclear")
-                plan = tidy_plan(plan, self.catalog)
+                plan = tidy_plan(links.correct(plan), self.catalog)
                 sql, params = build_sql(plan, self.catalog)
                 problems = find_problems(plan, whole, self.catalog)
             except (ValueError, KeyError, TypeError, AttributeError, PlanError) as error:

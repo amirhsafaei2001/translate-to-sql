@@ -1,0 +1,337 @@
+"""Link the words of a question to tables and columns, and correct a plan by them.
+
+A small model understands the shape of a Persian question but often ties a word to the wrong
+column of an English schema. Which column "شهر" means needs no model, so code decides it here.
+Every correction needs one clear reading; whenever two are possible, the plan stays as it is.
+"""
+
+import calendar
+import re
+from dataclasses import dataclass, replace
+from functools import cached_property
+
+from translate_to_sql.database.catalog import Catalog
+from translate_to_sql.database.schema import kind_of
+
+from .text import GLOSSARY, SUFFIX, has_word, months, normalize, numbers
+
+# Verbs and nouns that mean one kind of date.
+DATE_WORDS = (
+    ("ثبت ?نام|عضو شد|عضویت|عضو گ|register|registered|signed up|joined", "register registered registration signup joined join created member"),
+    ("استخدام|hired", "hire hired employed joined start"),
+    ("تولد|متولد|born", "birth born birthdate birthday dob"),
+    ("تحویل در|موعد|سررسید|due", "due deadline"),
+)
+UNITS = (
+    r"چند (?:عدد|تا|قلم) (?:کالا|محصول|جنس)|چند (?:عدد|تا|قلم)(?= \w+ ?(?:شده|رفته))|تعداد (?:کالا|اقلام|واحد)"
+    r"|تعداد (?:فروش|فروخته)|چند عدد (?:فروخته|فروش|سفارش)"
+    r"|units?|pieces|best ?selling|most sold"
+)
+SOLD_OUT = r"(?<!\w)(?:نا ?موجود(?!\w)|موجودی (?:ندار|نداشت)|موجود نیست)|\b(?:out of stock|sold out)\b"
+_HIGH_FIRST = r"از (?:بیشترین|زیاد|گران ?ترین|گران|بالاترین|بالا|بزرگ ?ترین|بزرگ|جدید ?ترین|جدید) به|(?:highest|most|largest|newest) first|descending"
+_LOW_FIRST = r"از (?:کمترین|کم|ارزان ?ترین|ارزان|پایین ?ترین|پایین|کوچک ?ترین|کوچک|قدیمی ?ترین|قدیمی) به|(?:lowest|least|smallest|oldest) first|ascending"
+_LOW = r"کمترین|کم ?فروش|پایین ?ترین|ارزان ?ترین|کوچک ?ترین|lowest|least|fewest|cheapest|smallest"
+_HIGH = r"بیشترین|پر ?فروش ?ترین|بالاترین|گران ?ترین|بزرگ ?ترین|highest|most|largest|biggest"
+_EACH = r"هر|به تفکیک|بر ?حسب|به ازای هر|each|per|for every|for each"
+_WHICH = r"کدام|چه|which|what"
+_SPLIT = re.compile(r"[_\W]+|(?<=[a-z])(?=[A-Z])")
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies") and len(word) > 4:
+        return word[:-3] + "y"
+    if re.search(r"(?:s|x|ch|sh)es$", word):
+        return word[:-2]
+    return word[:-1] if word.endswith("s") and not word.endswith(("ss", "us", "is")) else word
+
+
+def parts_of(name: str) -> list[str]:
+    return [_singular(p.lower()) for p in _SPLIT.split(name) if p]
+
+
+def with_words(catalog: Catalog, words: tuple[str, ...]) -> Catalog:
+    """Add the user's own words, "word = table" or "word = table.column"."""
+    names = {*catalog.tables} | {f"{t.name}.{c.name}" for t in catalog.tables.values() for c in t.columns}
+    pairs = []
+    for line in words:
+        word, _, name = (part.strip() for part in line.partition("="))
+        if not word or name not in names:
+            # A misspelled name must not be ignored without anyone noticing.
+            raise ValueError(f"This word has no table or column that may be read: {line}")
+        pairs.append((word, name))
+    return replace(catalog, words=tuple(pairs))
+
+
+@dataclass(frozen=True)
+class Term:
+    """A word of the question and what it can only mean."""
+
+    word: str
+    start: int
+    end: int
+    name: str  # a table, or "table.column"
+    is_table: bool
+
+
+class Links:
+    """The words of one question, tied to one database."""
+
+    def __init__(self, question: str, catalog: Catalog):
+        self.catalog, self.text = catalog, normalize(question)
+        self.stated = numbers(question)
+        self.months = months(question)
+        self.tables = [t for t in catalog.tables.values() if t.kind == "table"]
+        self.keys = {
+            f"{t.name}.{c}"
+            for t in self.tables
+            for c in [
+                *(c.name for c in t.columns if c.primary_key),
+                *(c for link in t.links for c in link.columns),
+            ]
+        }
+        self.kinds = {f"{t.name}.{c.name}": kind_of(c) for t in self.tables for c in t.columns}
+
+    # --- what a word means
+
+    @cached_property
+    def terms(self) -> list[Term]:
+        found = []
+        own = [(re.escape(normalize(word)), None, name) for word, name in self.catalog.words]
+        listed = [(words, english.split(), None) for words, english in GLOSSARY]
+        for words, english, fixed in [*own, *listed, *self._names()]:
+            name = fixed or self._meaning(english)
+            if not name:
+                continue
+            for match in re.finditer(rf"(?<!\w)(?:{words}){SUFFIX}(?!\w)", self.text):
+                if not any(match.start() < f.end and f.start < match.end() for f in found):
+                    is_table = name in self.catalog.tables
+                    found.append(Term(match[0], match.start(), match.end(), name, is_table))
+        return sorted(found, key=lambda f: f.start)
+
+    def _names(self) -> list[tuple[str, list[str], None]]:
+        """The names of the database are words of the question as well."""
+        last = {parts_of(t.name)[-1] for t in self.tables if parts_of(t.name)}
+        last |= {parts_of(n.partition(".")[2])[-1] for n in self.kinds if n not in self.keys and parts_of(n.partition(".")[2])}
+        return [
+            (rf"{re.escape(w)}(?:s|es)?|{re.escape(w[:-1])}ies" if w.endswith("y") else rf"{re.escape(w)}(?:s|es)?", [w], None)
+            for w in sorted(last)
+            if len(w) > 2 and w not in ("name", "date", "number", "type", "code")
+        ]
+
+    def _meaning(self, english: list[str]) -> str | None:
+        """The one table or column with such a name; None if there is none or a choice."""
+        for word in english:
+            exact = [t.name for t in self.tables if parts_of(t.name) == [word]]
+            tables = exact or [t.name for t in self.tables if parts_of(t.name)[-1:] == [word]]
+            if len(tables) == 1:
+                return tables[0]
+            if tables:
+                return None
+            columns = [n for n in self.kinds if n not in self.keys and word in parts_of(n.partition(".")[2])]
+            exact = [n for n in columns if parts_of(n.partition(".")[2]) == [word]]
+            if len(exact or columns) == 1:
+                return (exact or columns)[0]
+            if columns:
+                return None
+        return None
+
+    @cached_property
+    def date_column(self) -> str | None:
+        """The date a verb such as "ثبت‌نام کرده" speaks of."""
+        dates = [f"{t}.{c}" for t, c in self.catalog.dates]
+        for words, english in DATE_WORDS:
+            if re.search(rf"(?<!\w)(?:{words})", self.text):
+                fits = [d for d in dates if set(english.split()) & set(parts_of(d.partition(".")[2]))]
+                if len(fits) > 1:
+                    named = {t.name for t in self.terms if t.is_table}
+                    fits = [d for d in fits if d.partition(".")[0] in named]
+                if len(fits) == 1:
+                    return fits[0]
+        return None
+
+    @cached_property
+    def quantity(self) -> str | None:
+        """The column that counts units, if the question asks for units and not for rows."""
+        if not has_word(UNITS, self.text) and not re.search(r"(?<!\w)(?:پر|کم) ?فروش", self.text):
+            return None
+        if has_word("موجودی|انبار|مبلغ|درآمد|stock|amount|revenue", self.text):
+            return None
+        found = [n for n in self.kinds if parts_of(n.partition(".")[2])[-1:] in (["quantity"], ["qty"], ["unit"])]
+        return found[0] if len(found) == 1 else None
+
+    # --- what the question groups by
+
+    @cached_property
+    def groups(self) -> list[str]:
+        """Tables or columns the question wants one result for each of."""
+        found, each_of = [], []
+        ranked = re.search(rf"{_LOW}|{_HIGH}|پر ?فروش|کم ?فروش", self.text)
+        for term in self.terms:
+            before, after = self.text[: term.start].rstrip(), self.text[term.end :]
+            each = re.search(rf"(?<!\w)(?:{_EACH})$", before)
+            which = ranked and re.search(rf"(?<!\w)(?:{_WHICH})$", before)
+            top = ranked and self._counted_before(before)
+            first = ranked and not before and re.match(r" (?:را|که|با) ", after)
+            best = re.search(r"(?<!\w)(?:پر|کم) ?فروش ?ترین$", before)
+            order = not before and re.match(r" را (?:بر ?اساس|به ترتیب|از)", after)
+            order = order or re.search(r"\b(?:rank|sort|order)(?: all)?(?: the)?$", before)
+            if each or which or top or first or best or order:
+                if term.name not in self.kinds or self.kinds[term.name] != "number":
+                    (each_of if each else found).append(term.name)
+        # "Which products have the highest price in each category": one result per category.
+        return list(dict.fromkeys(each_of or found))[:2]
+
+    @cached_property
+    def period(self) -> str | None:
+        """"month" or "year", if the question wants one result for each."""
+        for part, words in (("month", "ماه|month"), ("year", "سال|year")):
+            if has_word(rf"(?:{_EACH}) (?:{words})", self.text):
+                return part
+        if has_word("ماهانه|ماهیانه|monthly", self.text):
+            return "month"
+        return "year" if has_word("سالانه|سالیانه|yearly|annually", self.text) else None
+
+    def _counted_before(self, before: str) -> bool:
+        word = before.rpartition(" ")[2]
+        return bool(word) and len(numbers(word)) == 1
+
+    # --- what the model is told
+
+    def describe(self) -> str:
+        """The links in one line, so that the model need not guess them."""
+        lines = [f"{t.word} = {'table ' if t.is_table else ''}{t.name}" for t in self.terms if normalize(t.word) not in t.name]
+        if self.date_column:
+            lines.append(f"the date meant = {self.date_column}")
+        return "; ".join(dict.fromkeys(lines))
+
+    # --- corrections
+
+    def correct(self, plan: dict) -> dict:
+        """The plan with every link that the question settles."""
+        plan = {**plan, "filters": [dict(f) for f in plan["filters"]], "group_by": list(plan["group_by"])}
+        for step in (self._dates, self._sold_out, self._calculation, self._measure, self._grouping, self._direction):
+            step(plan)
+        return plan
+
+    def _dates(self, plan: dict) -> None:
+        dates = {f"{t}.{c}" for t, c in self.catalog.dates}
+        years = [int(n) for n in self.stated if 1900 <= n < 2100]
+        if meant := self.date_column:
+            # Two dates or two years: the question speaks of more than this one date.
+            if len({f["column"] for f in plan["filters"] if f["column"] in dates}) == 1 and len(years) < 2:
+                for item in plan["filters"]:
+                    if item["column"] in dates:
+                        item["column"] = meant
+            plan["group_by"] = [self._moved(name, meant, dates) for name in plan["group_by"]]
+        # One month of one year is a fixed range; small models write it in many wrong ways.
+        days = [n for n in self.stated if n not in years and n <= 31]
+        if len(self.months) != 1 or len(years) != 1 or has_word(r"قبل|بعد|پیش از|پس از|تا|before|after|until|since", self.text):
+            return
+        used = {f["column"] for f in plan["filters"] if f["column"] in dates}
+        if len(used) != 1 or days and any(f"-{int(d):02}" in str(f["values"]) for d in days for f in plan["filters"]):
+            return
+        month, column = min(self.months), used.pop()
+        last = calendar.monthrange(years[0], month)[1]
+        span = [f"{years[0]}-{month:02}-01", f"{years[0]}-{month:02}-{last}"]
+        plan["filters"] = [f for f in plan["filters"] if f["column"] != column]
+        plan["filters"].append({"column": column, "op": "between", "values": span})
+        if not self.period:
+            plan["group_by"] = [g for g in plan["group_by"] if not g.startswith(f"{column} by ")]
+
+    @staticmethod
+    def _moved(name: str, meant: str, dates: set[str]) -> str:
+        column, by, part = name.partition(" by ")
+        return f"{meant}{by}{part}" if by and column in dates else name
+
+    def _sold_out(self, plan: dict) -> None:
+        """"ناموجود" is a stock of zero, not an empty cell."""
+        if re.search(SOLD_OUT, self.text) and (stock := self._meaning(["stock", "inventory"])) in self.kinds:
+            plan["filters"] = [f for f in plan["filters"] if f["column"] != stock]
+            plan["filters"].append({"column": stock, "op": "=", "values": ["0"]})
+
+    def _calculation(self, plan: dict) -> None:
+        if plan["aggregate"] == "none":
+            return
+        # "Best selling" alone may also mean money, so then a sum stays what it is.
+        explicit = has_word(f"{UNITS}|تعداد|number", self.text)
+        if self.quantity and (plan["aggregate"] == "count" or plan["aggregate"] == "sum" and explicit):
+            plan |= {"aggregate": "sum", "aggregate_column": self.quantity}
+            return
+        total = has_word("مجموع|جمع|total|sum", self.text)
+        mean = has_word("میانگین|متوسط|معدل|average|mean", self.text)
+        if total != mean and self.kinds.get(plan["aggregate_column"]) == "number" and plan["aggregate_column"] not in self.keys:
+            plan["aggregate"] = "sum" if total else "avg"
+
+    def _measure(self, plan: dict) -> None:
+        """The number the question names is the one to calculate or sort by."""
+        named = list(dict.fromkeys(t.name for t in self.terms if self.kinds.get(t.name) == "number" and t.name not in self.keys))
+        if len(named) != 1:
+            return
+        filtered = {f["column"] for f in plan["filters"]}
+        if plan["aggregate"] in ("sum", "avg", "min", "max") and plan["aggregate_column"] != self.quantity:
+            if named[0] not in filtered:
+                plan["aggregate_column"] = named[0]
+        elif plan["aggregate"] == "none" and plan["sort"] != "none" and named[0] not in filtered:
+            plan["sort_column"] = named[0]
+
+    def _grouping(self, plan: dict) -> None:
+        if plan["aggregate"] == "none":
+            return
+        wanted = [g for g in self.groups if g != self._counted(plan)]
+        several = {f["column"] for f in plan["filters"] if f["op"] == "=" and len(f["values"]) > 1}
+        if not wanted and len(several) == 1 and has_word("مقایسه|compare", self.text):
+            wanted = list(several)  # compared values, one result for each
+        if wanted:
+            kept = [g for g in plan["group_by"] if g in several or " by " in g and self.period]
+            new = [self._kept_or_key(name, plan["group_by"]) for name in wanted]
+            plan["group_by"] = list(dict.fromkeys([*new, *kept]))[:2]
+        if self.period and not any(g.endswith(f" by {self.period}") for g in plan["group_by"]):
+            root = self._root(plan)
+            dates = [f"{t}.{c}" for t, c in sorted(self.catalog.dates) if t == root]
+            column = self.date_column or (dates[0] if len(dates) == 1 else None)
+            if column:
+                others = [g for g in plan["group_by"] if " by " not in g and g.partition(".")[0:3:2] and g not in dates]
+                others = others if wanted or several else []
+                plan["group_by"] = [*others[:1], f"{column} by {self.period}"]
+        if plan["aggregate"] == "count" and (counted := self._counted(plan)):
+            plan["table"] = counted
+
+    def _root(self, plan: dict) -> str:
+        measured = plan["aggregate"] not in ("none", "count")
+        return plan["aggregate_column"].partition(".")[0] if measured else self._counted(plan) or plan["table"]
+
+    def _counted(self, plan: dict) -> str | None:
+        """The table whose rows are counted: "چند مشتری", "تعداد سفارش", "most orders"."""
+        if plan["aggregate"] != "count":
+            return None
+        for term in self.terms:
+            before = self.text[: term.start].rstrip()
+            if term.is_table and re.search(r"(?<!\w)(?:چند|تعداد|شمار|بیشترین|کمترین|how many|number of|most|fewest|least)$", before):
+                return term.name
+        return None
+
+    def _kept_or_key(self, name: str, current: list[str]) -> str:
+        """The model's own column if it already stands for the wanted table, else its key."""
+        if name not in self.catalog.tables:
+            return name
+        for column in current:
+            table, _, part = column.partition(".")
+            if table == name and re.search(r"name|title|نام|عنوان", part, re.IGNORECASE):
+                break  # two rows may share a name, so the key is better
+            if any(link.ref_table == name and link.columns == (part,) for link in self.catalog.tables[table].links):
+                return column
+        keys = [c.name for c in self.catalog.tables[name].columns if c.primary_key]
+        if len(keys) == 1:
+            return f"{name}.{keys[0]}"
+        return next((c for c in current if c.startswith(f"{name}.")), f"{name}.{self.catalog.tables[name].columns[0].name}")
+
+    def _direction(self, plan: dict) -> None:
+        for low, high in ((_LOW_FIRST, _HIGH_FIRST), (_LOW, _HIGH)):
+            is_low, is_high = (has_word(p, self.text) for p in (low, high))
+            if is_low != is_high:
+                if plan["sort"] != "none" or plan["aggregate"] != "none" and plan["group_by"]:
+                    if plan["aggregate"] not in ("min", "max"):
+                        plan["sort"] = "lowest" if is_low else "highest"
+                        if plan["aggregate"] != "none":
+                            plan["sort_column"] = "aggregate"
+                return

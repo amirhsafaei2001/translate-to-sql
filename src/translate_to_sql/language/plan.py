@@ -448,4 +448,11 @@ class _Builder:
         for there, on, many in self._edges(root):
             if there == other and many:
                 return f"NOT EXISTS (SELECT 1 FROM {self._quote(other)} WHERE {on})"
+        # Products without orders: every order item belongs to an order, so items decide.
+        for there, on, many in self._edges(root):
+            if many and any(
+                link.ref_table == other and all(c.name not in link.columns or not c.nullable for c in self._own(there))
+                for link in self.catalog.tables[there].links
+            ):
+                return f"NOT EXISTS (SELECT 1 FROM {self._quote(there)} WHERE {on})"
         raise PlanError(f"{other} rows do not belong to {root}.")

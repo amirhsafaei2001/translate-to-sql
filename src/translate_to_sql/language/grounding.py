@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from translate_to_sql.database.catalog import Catalog
 
 from .intent import RANKING
+from .links import SOLD_OUT
 from .locale import t
 from .text import SCALES, has_word, mentioned_values, mentions, months, normalize, numbers
 
@@ -82,6 +83,8 @@ class _Check:
         self.plan, self.catalog, self.question = plan, catalog, question
         self.text = normalize(question)
         self.stated = numbers(question)
+        if re.search(SOLD_OUT, self.text):
+            self.stated.append(0.0)
         self.scales = {1.0} | {size for word, size in SCALES.items() if has_word(word, self.text)}
         self.months = months(question)
         self.used: set[float] = {float(plan["limit"])}

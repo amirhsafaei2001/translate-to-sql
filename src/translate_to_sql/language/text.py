@@ -57,6 +57,79 @@ SCALES = {
 }
 
 
+# Persian words (regular expressions on normalized text) and the parts of English names they
+# stand for, the likeliest first. General vocabulary, not that of one database.
+GLOSSARY = (
+    ("مشتری|مشتریان|خریدار|خریداران", "customer client buyer"),
+    ("سفارش|سفارشات", "order purchase"),
+    ("محصول|محصولات|کالا|اجناس|جنس", "product item good article"),
+    ("دسته|دسته بندی", "category group"),
+    ("شهر|شهرستان", "city town"),
+    ("کشور", "country"),
+    ("استان", "province state region"),
+    ("وضعیت", "status state"),
+    ("قیمت|بها", "price"),
+    ("مبلغ|(?<!از )(?<!پر )(?<!کم )فروش|درآمد", "amount total revenue"),
+    ("موجودی", "stock inventory balance"),
+    ("هزینه", "fee cost charge expense"),
+    ("تخفیف", "discount"),
+    ("مالیات", "tax"),
+    ("ایمیل", "email mail"),
+    ("تلفن|موبایل", "phone mobile"),
+    ("آدرس|نشانی", "address"),
+    ("سن", "age"),
+    ("جنسیت", "gender sex"),
+    ("وزن", "weight"),
+    ("رنگ", "color colour"),
+    ("برند", "brand"),
+    ("امتیاز", "rating score point"),
+    ("بیمار|بیماران", "patient"),
+    ("پزشک|پزشکان|دکتر|دکترها", "doctor physician"),
+    ("نوبت|ویزیت", "appointment visit"),
+    ("دارو", "medicine drug medication"),
+    ("تجویز|نسخه", "prescription"),
+    ("تخصص", "specialty speciality"),
+    ("بیمه", "insurance"),
+    ("کارمند|کارمندان|کارکنان|پرسنل", "employee staff worker"),
+    ("حقوق|دستمزد", "salary wage"),
+    ("بخش|دپارتمان", "department"),
+    ("مدیر|مدیران", "manager"),
+    ("پروژه", "project"),
+    ("وظیفه|وظایف", "task"),
+    ("دانشجو|دانشجویان|دانش آموز|دانش آموزان", "student pupil"),
+    ("درس|دروس|دوره", "course lesson class"),
+    ("استاد|اساتید|معلم|معلمان|مدرس", "teacher professor instructor"),
+    ("نمره|نمرات", "grade score mark"),
+    ("رشته", "major field"),
+    ("کتاب", "book"),
+    ("نویسنده|نویسندگان", "author writer"),
+    ("ناشر|ناشران", "publisher"),
+    ("ژانر", "genre"),
+    ("عضو|اعضا|اعضای", "member"),
+    ("امانت", "loan"),
+    ("کاربر|کاربران", "user"),
+    ("فاکتور", "invoice bill"),
+    ("پرداخت", "payment"),
+    ("تراکنش", "transaction"),
+    ("حساب", "account"),
+    ("تامین کننده|تامین کنندگان", "supplier vendor"),
+    ("فروشنده|فروشندگان", "seller salesperson"),
+    ("فروشگاه|شعبه|شعب", "store shop branch"),
+    ("انبار", "warehouse"),
+    ("خودرو|ماشین", "car vehicle"),
+    ("راننده|رانندگان", "driver"),
+    ("سفر", "trip"),
+    ("بلیت|بلیط", "ticket"),
+    ("مسافر|مسافران", "passenger"),
+    ("هتل", "hotel"),
+    ("اتاق", "room"),
+    ("رزرو", "reservation booking"),
+    ("نظر|نظرات", "review comment"),
+)  # fmt: skip
+SUFFIX = r"(?: ?(?:هایی|های|ها|ی|ای))?"  # plural and "a ... that"
+_NOUN = "|".join(words for words, _ in GLOSSARY)
+
+
 def normalize(text: str) -> str:
     """One spelling for letters, digits, half-spaces and spacing."""
     return re.sub(r"[\s\u200c]+", " ", text.translate(_LETTERS)).strip().lower()
@@ -116,7 +189,11 @@ def mentions(value: str, text: str) -> bool:
     name = normalize(value)
     if name in VALUE_WORDS:
         return re.search(rf"(?<!\w)(?:{VALUE_WORDS[name]})", text) is not None
-    return has_word(re.escape(name), text)
+    if has_word(re.escape(name), text):
+        return True
+    # "مشتریان تهرانی", but not "رضا تهرانی": there it is a surname.
+    noun = rf"(?:{_NOUN}){SUFFIX} "
+    return re.search("[آ-ی]{3}$", name) is not None and has_word(f"{noun}{re.escape(name)}ی", text)
 
 
 def mentioned_values(question: str, catalog: Catalog) -> list[tuple[str, str, str]]:

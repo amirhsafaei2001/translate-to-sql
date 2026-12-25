@@ -111,7 +111,7 @@ def choose_database(config: Path, name: str) -> None:
     from translate_to_sql.database.schema import DatabaseError, read_schema
 
     if is_server(name):
-        settings = replace(load(config), database=name, tables=(), hidden_columns=())
+        settings = replace(load(config), database=name, tables=(), hidden_columns=(), words=())
         check_address(name)
         save(config, settings)
         return
@@ -122,7 +122,7 @@ def choose_database(config: Path, name: str) -> None:
         raise Stop(t(f"«{path.name}» یک فایل SQLite قابل خواندن نیست.", f"{path.name} is not a readable SQLite file.")) from None
     if not tables:
         raise Stop(t(f"«{path.name}» هیچ جدولی ندارد.", f"{path.name} has no tables."))
-    save(config, replace(load(config), database=path, tables=(), hidden_columns=()))
+    save(config, replace(load(config), database=path, tables=(), hidden_columns=(), words=()))
 
 
 def ask_password(config: Path) -> None:

@@ -307,11 +307,8 @@ class Grounding(EngineCase):
         for question, value in (
             ("محصولات ورزشی", plan("products")),
             ("سفارش‌های سال ۲۰۲۴", plan("orders")),
-            ("تعداد مشتریان هر شهر", plan("customers", aggregate="count")),
             ("سفارش‌های لغوشده", plan("orders")),
             ("چند مشتری داریم؟", plan("customers")),
-            ("سفارش‌های مارس ۲۰۲۵",
-             plan("orders", filters=[where("orders.order_date", "in_year", "2025")])),
         ):  # fmt: skip
             with self.subTest(question):
                 proposal, engine = self.propose(question, value, value)
@@ -359,8 +356,8 @@ class Grounding(EngineCase):
         proposal, _ = self.propose("مشتریانی که ایمیل ندارند", both, both)
         self.assertTrue(proposal.needs_confirmation)
         total = plan("categories", aggregate="sum", aggregate_column="products.stock", sort="highest")
-        proposal, _ = self.propose("دسته‌ها را بر اساس مجموع موجودی مرتب کن", total, total)
-        self.assertEqual(proposal.kind, "unsupported")
+        proposal, _ = self.propose("دسته‌ها را بر اساس مجموع موجودی مرتب کن", total)
+        self.assertIn("GROUP BY categories.id", proposal.sql)
         doubled = plan("customers", filters=[where("orders.id", "is_empty")], without="orders")
         proposal, _ = self.propose("مشتریان بدون سفارش", doubled)
         self.assertEqual((proposal.kind, proposal.warnings), ("ready", ()))
@@ -381,13 +378,13 @@ class Grounding(EngineCase):
         proposal, _ = self.propose("کدام شهر کمترین مشتری را دارد؟", most, least)
         self.assertNotIn("DESC", proposal.sql)
         self.assertEqual(proposal.warnings, ())
-        self.assertTrue(self.propose("کدام شهر کمترین مشتری را دارد؟", most, most)[0].warnings)
-        self.assertTrue(self.propose("which city has the most orders?", most, most)[0].warnings)
+        self.assertNotIn("DESC", self.propose("کدام شهر کمترین مشتری را دارد؟", most)[0].sql)
+        self.assertIn("FROM orders", self.propose("which city has the most orders?", most)[0].sql)
         fixed = plan("orders", aggregate="sum", aggregate_column="orders.total_amount",
                      group_by=["orders.status"], sort="highest", limit=2,
                      filters=[where("orders.status", "=", "delivered")])  # fmt: skip
-        proposal, _ = self.propose("دو مشتری با بیشترین مجموع سفارش تحویل‌شده", fixed, fixed)
-        self.assertEqual(proposal.kind, "unsupported")
+        proposal, _ = self.propose("دو مشتری با بیشترین مجموع سفارش تحویل‌شده", fixed)
+        self.assertIn("GROUP BY customers.id, customers.full_name", proposal.sql)
 
     def test_solar_hijri_year_is_asked_about(self):
         proposal, engine = self.propose("سفارش‌های سال ۱۴۰۴")

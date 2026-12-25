@@ -30,6 +30,7 @@ class Settings:
     database: Path | str = Path("data/shop.db")  # a file, or the address of a server
     tables: tuple[str, ...] = ()
     hidden_columns: tuple[str, ...] = ()  # "table.column"
+    words: tuple[str, ...] = ()  # "word = table" or "word = table.column"
     model: str = "llama3.1:8b"
     ollama_url: str = "http://127.0.0.1:11434"
     model_timeout_seconds: int = 300
@@ -39,7 +40,7 @@ class Settings:
     port: int = 8790
 
 
-LISTS = ("tables", "hidden_columns")
+LISTS = ("tables", "hidden_columns", "words")
 RANGES = {
     "model_timeout_seconds": (1, 3600),
     "max_rows": (1, 10_000),
@@ -63,6 +64,10 @@ tables = {tables}
 # Columns closed to every query, even in a condition, such as ["customers.phone"].
 # List personal columns here before a cloud agent connects over MCP.
 hidden_columns = {hidden_columns}
+
+# What your words mean in this database, such as ["مشتری = clients", "دریافتی = invoices.paid"].
+# Common words are known already. Add those that lead to a wrong table or column.
+words = {words}
 
 # A model installed in Ollama
 model = {model}

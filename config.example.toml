@@ -14,6 +14,10 @@ tables = []
 # List personal columns here before a cloud agent connects over MCP.
 hidden_columns = []
 
+# What your words mean in this database, such as ["مشتری = clients", "دریافتی = invoices.paid"].
+# Common words are known already. Add those that lead to a wrong table or column.
+words = []
+
 # A model installed in Ollama
 model = "llama3.1:8b"
 ollama_url = "http://127.0.0.1:11434"

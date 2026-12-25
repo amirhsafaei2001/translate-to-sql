@@ -264,8 +264,8 @@ class Stages(ApiCase):
         self.assertEqual(seen[-1][0]["response"]["kind"], "ready")
 
     def test_retry_and_running_are_stages_too(self):
-        self.ollama.plan = plan("customers", aggregate="count")
-        _, events = self.stream({"question": "تعداد مشتریان هر شهر"})
+        self.ollama.plan = plan("products")
+        _, events = self.stream({"question": "محصولات ورزشی"})
         self.assertIn("correcting", [e["stage"] for e in events])
         self.service.change(preview=False)
         self.addCleanup(self.service.change, preview=True)

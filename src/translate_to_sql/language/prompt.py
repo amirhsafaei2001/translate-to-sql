@@ -2,6 +2,7 @@
 
 from translate_to_sql.database.catalog import Catalog
 
+from .links import Links
 from .plan import plan_schema
 from .text import mentioned_values
 
@@ -62,4 +63,6 @@ def user_message(question: str, clarification: str, catalog: Catalog) -> str:
         text += f"\nThe user explained: {clarification}"
     if found := mentioned_values(f"{question} {clarification}", catalog):
         text += "\nMentioned: " + "; ".join(f"{t}.{c} = {v}" for t, c, v in found)
+    if links := Links(f"{question} {clarification}", catalog).describe():
+        text += f"\nWords: {links}"
     return text

@@ -21,6 +21,7 @@ class Catalog:
     dates: frozenset[tuple[str, str]]
     timed: frozenset[tuple[str, str]] = frozenset()  # date columns that also hold a time
     dialect: str = "sqlite"
+    words: tuple[tuple[str, str], ...] = ()  # the user's own: (word, table or table.column)
 
     def describe(self) -> str:
         lines = ["Tables:"]
