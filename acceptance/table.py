@@ -45,5 +45,22 @@ def main() -> None:
     (REPORTS / "step-10-results.md").write_text("\n".join(out) + "\n", encoding="utf-8", newline="\n")
 
 
+def third_step() -> None:
+    """Write reports/step-13-results.md: the two locked Persian tests of the word links."""
+    out = ["# Persian tests of step 13: every question, its SQL and its result", "",
+           "All answers by llama3.1:8b. At most three rows and columns are shown; the comparison used all of them. "
+           "[Report](step-13.md)", ""]  # fmt: skip
+    for title, name in (("Second locked test", "round-2"), ("First locked test", "after")):
+        out += [f"## {title}", "", f"[Log](step-13-{name}.jsonl)", ""]
+        for e in map(json.loads, (REPORTS / f"step-13-{name}.jsonl").read_text(encoding="utf-8").splitlines()):
+            values = f" with `{json.dumps(e['params'], ensure_ascii=False)}`" if e["params"] else ""
+            sql = f"`{e['sql']}`{values}" if e["sql"] else e["message"].replace("\n", " ")
+            note = ", with warning" if e["outcome"] == "correct" and e["warnings"] else ""
+            out += [f"### {e['id']}. {e['question']}", "", f"- {VERDICT[e['outcome']]}{note}", f"- {sql}",
+                    f"- Expected: {rows(e['expected'], e['expected_rows'])}", f"- Result: {rows(e['actual'], e['actual_rows'])}", ""]  # fmt: skip
+    (REPORTS / "step-13-results.md").write_text("\n".join(out), encoding="utf-8", newline="\n")
+
+
 if __name__ == "__main__":
     main()
+    third_step()

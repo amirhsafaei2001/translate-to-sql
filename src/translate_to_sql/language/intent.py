@@ -66,7 +66,7 @@ RANKING = (
     r"|\b(?:most|least|highest|lowest|sort|sorted|rank|ranked|top|\w+est)\b"
 )
 _COMPARISON = (
-    r"بیشتر|کمتر|بالای|بالاتر|پایین تر|زیر|بین|حداقل|حداکثر|دست کم"
+    r"بیشتر|کمتر|(?:گران|ارزان|بزرگ|کوچک) ?تر از|بالای|بالاتر|پایین تر|زیر|بین|حداقل|حداکثر|دست کم"
     r"|over|under|above|below|more|less|between|at least"
 )
 _CRITERION = r"بر ?اساس|از نظر|از لحاظ|بیشترین|کمترین|based on|most|least|highest|lowest"

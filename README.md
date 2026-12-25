@@ -70,29 +70,30 @@ Percentages, ratios, medians and Persian calendar dates are not supported. The a
 
 ## How often it is right
 
-Thirty questions the model had not seen, each asked once, compared with SQL written by hand:
+Questions the model had not seen, each asked once with `llama3.1:8b`, compared with SQL written by hand:
 
-| Model | Persian (20) | English (10) | Wrong without a warning (30) |
-|---|---|---|---|
-| llama3.1:8b, local | 15 | 9 | 5 |
-| Claude Sonnet 5.6 | 20 | 10 | 0 |
+| Test | Right | Wrong without a warning |
+|---|---|---|
+| Persian, the sample shop | 19 of 20 | 1 |
+| Persian, a clinic nothing was tuned on | 8 of 10 | 0 |
+| English, the sample shop (an earlier version) | 9 of 10 | 1 |
 
-Our own bar was 18 of 20 in Persian, and the local model does not reach it. A few corrections made after this test are not in these numbers.
+Our own bar is 18 of 20 and 9 of 10, so the clinic falls one short. An earlier round with other questions gave 16 of 20 and 9 of 10; its faults were corrected before this one. All questions were written by the author of the app.
 
 The test ran on SQLite. The recorded plans of the stronger model give the same 40 Persian answers on PostgreSQL and MySQL. Claude Sonnet was used only to test the engine; the app itself works with Ollama. With the local model, read the explanation before you run a query. It usually needs 20 to 90 seconds per question on a processor from 2013.
 
-[Every question with its SQL and result](reports/step-10-results.md) (report in Persian)
+[Every question with its SQL and result](reports/step-13-results.md), [report in Persian](reports/step-13.md), [the English test](reports/step-10-results.md)
 
 ## How it works
 
-The model does not write SQL. It fills in a small plan: which table, which conditions, what to calculate, how to sort. Code compares the plan with your question, asks the model once to correct what does not fit, and builds the SQL itself.
+The model does not write SQL. It fills in a small plan: which table, which conditions, what to calculate, how to sort. Code compares the plan with your question, ties its words to tables and columns, corrects what the question settles, asks the model once about the rest, and builds the SQL itself.
 
 Every query, whoever wrote it, then passes these layers:
 
 1. A parser accepts exactly one `SELECT`.
 2. The database itself confirms it: SQLite's authorizer, or the `EXPLAIN` of PostgreSQL and MySQL, must name nothing outside the allowed list.
 3. The file is open read-only, or the transaction is `READ ONLY`.
-4. Values are bound as parameters, never written into the SQL.
+4. Values are bound as parameters. On MySQL they are escaped into the text instead.
 5. Time and row limits.
 
 The app has no login and listens on `127.0.0.1` only. Do not put it on a network.
@@ -111,6 +112,12 @@ hidden_columns = ["customers.phone", "customers.email"]
 ## Settings
 
 The preview, the model and the language can be changed on the page. The rest is in `config.toml`; [config.example.toml](config.example.toml) explains every value.
+
+If a word leads to the wrong table or column, teach it:
+
+```toml
+words = ["client = customers", "turnover = orders.total_amount"]
+```
 
 ## When something is missing
 

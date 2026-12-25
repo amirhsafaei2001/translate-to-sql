@@ -2,7 +2,7 @@
 
 > Free, open-source text-to-SQL that runs on your computer. Ask a SQLite, PostgreSQL or MySQL database a question in English or Persian (Farsi), read what each part of the SQL means, then run it. Read-only, with a local Ollama model, an HTTP API and an MCP server.
 
-Test, one run, 20 Persian and 10 English questions: llama3.1:8b answered 15 and 9 correctly, with 5 wrong answers without a warning. Claude Sonnet 5.6, used only for testing: 20, 10 and 0.
+Tests of llama3.1:8b on unseen questions, one run each. Persian, sample shop: 19 of 20 right, 1 wrong without a warning; Persian, clinic: 8 of 10 right, 0 wrong without a warning; English, sample shop: 9 of 10 right, 1 wrong without a warning.
 
 ## Links
 
@@ -10,7 +10,7 @@ Test, one run, 20 Persian and 10 English questions: llama3.1:8b answered 15 and 
 - [Persian page](https://amirhsafaei2001.github.io/translate-to-sql/fa/)
 - [HTTP API](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/guides/api.md)
 - [MCP server](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/guides/mcp.md)
-- [Test results](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/reports/step-10-results.md)
+- [Test results](https://github.com/amirhsafaei2001/translate-to-sql/blob/main/reports/step-13-results.md)
 
 ## Questions
 

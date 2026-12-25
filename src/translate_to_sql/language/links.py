@@ -27,6 +27,8 @@ UNITS = (
     r"|تعداد (?:فروش|فروخته)|چند عدد (?:فروخته|فروش|سفارش)"
     r"|units?|pieces|best ?selling|most sold"
 )
+ADDITIVE = {"amount", "total", "revenue", "fee", "cost", "sale", "quantity"}
+SINGLE = r"(?:بزرگ|گران|کوچک|ارزان) ?ترین|یک سفارش|تک|largest|biggest|single"
 NOT_HAVING = r" ?(?:خود |شان |را |ای )*(?:ندار|نداشت|نداده|نگرفت|ثبت نکرد|ثبت نشد|وارد نشد|خالی|مشخص نیست|نامشخص)"
 SOLD_OUT = r"(?<!\w)(?:نا ?موجود(?!\w| ?نیست| ?نباش)|موجودی (?:ندار|نداشت)|موجود نیست)|\b(?:out of stock|sold out)\b"
 _HIGH_FIRST = r"از (?:بیشترین|زیاد|گران ?ترین|گران|بالاترین|بالا|بزرگ ?ترین|بزرگ|جدید ?ترین|جدید) به|(?:highest|most|largest|newest) first|descending"
@@ -348,6 +350,8 @@ class Links:
 
     def _calculation(self, plan: dict) -> None:
         if plan["aggregate"] == "none":
+            self._listing(plan)
+        if plan["aggregate"] == "none":
             return
         # "Best selling" alone may also mean money, so then a sum stays what it is.
         explicit = has_word(f"{UNITS}|تعداد|number", self.text)
@@ -355,8 +359,8 @@ class Links:
             plan |= {"aggregate": "sum", "aggregate_column": self.quantity}
             return
         # "The city with the highest sales" adds the orders up; it does not look for one order.
-        single = has_word(r"(?:بزرگ|گران|کوچک|ارزان) ?ترین|یک سفارش|تک|largest|biggest|single", self.text)
-        additive = set(parts_of(plan["aggregate_column"].partition(".")[2])) & {"amount", "total", "revenue", "fee", "cost", "sale", "quantity"}
+        single = has_word(SINGLE, self.text)
+        additive = set(parts_of(plan["aggregate_column"].partition(".")[2])) & ADDITIVE
         ranked = self.groups and not self._each and has_word(f"{_LOW}|{_HIGH}", self.text)
         if ranked and additive and not single and plan["aggregate"] in ("max", "min"):
             plan["aggregate"] = "sum"
@@ -364,6 +368,17 @@ class Links:
         mean = has_word("میانگین|متوسط|معدل|average|mean", self.text)
         if total != mean and self.kinds.get(plan["aggregate_column"]) == "number" and plan["aggregate_column"] not in self.keys:
             plan["aggregate"] = "sum" if total else "avg"
+
+    def _listing(self, plan: dict) -> None:
+        """A plan without a calculation: either it needs one, or it must not group."""
+        table, _, column = plan["sort_column"].partition(".")
+        owners = [g for g in self.groups if g in self.catalog.tables and g != table]
+        amounts = set(parts_of(column)) & ADDITIVE
+        if owners and amounts and plan["sort"] != "none" and not has_word(SINGLE, self.text):
+            # "The customers with the highest order amount": each has many orders, so add them up.
+            plan |= {"aggregate": "sum", "aggregate_column": plan["sort_column"], "sort_column": "aggregate"}
+        elif not self.groups and not self.period and not has_word("تعداد|چند|چقدر|how many|how much|number", self.text):
+            plan["group_by"] = []
 
     def _measure(self, plan: dict) -> None:
         """The number the question names is the one to calculate or sort by."""

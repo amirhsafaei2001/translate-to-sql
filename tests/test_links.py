@@ -8,6 +8,7 @@ from acceptance.clinic import build as build_clinic
 from sample.build import build
 from translate_to_sql.engine import Engine
 from translate_to_sql.language.grounding import find_problems
+from translate_to_sql.language.intent import missing_definition
 from translate_to_sql.language.links import Links, parts_of
 from translate_to_sql.language.text import mentioned_values
 
@@ -151,6 +152,16 @@ class Corrections(LinkCase):
         self.assertEqual(self.correct("کدام شهر بیشترین مبلغ سفارش را داشته؟", single)["aggregate"], "sum")
         for question in ("بزرگ‌ترین سفارش کدام شهر بوده است؟", "بیشترین مبلغ سفارش هر شهر"):
             self.assertEqual(self.correct(question, single)["aggregate"], "max")
+
+    def test_a_listing_that_needs_a_sum_or_no_group(self):
+        listed = plan("customers", sort="highest", sort_column="orders.total_amount", limit=4)
+        fixed = self.correct("چهار مشتری که بیشترین مبلغ سفارش را داشته‌اند", listed)
+        self.assertEqual((fixed["aggregate"], fixed["aggregate_column"], fixed["group_by"]),
+                         ("sum", "orders.total_amount", ["customers.id"]))  # fmt: skip
+        grouped = plan("appointments", group_by=["patients.city"])
+        self.assertEqual(self.correct("نوبت‌های بیماران قم را نشان بده", grouped, self.clinic)["group_by"], [])
+        self.assertIsNone(missing_definition("داروهای گران‌تر از ۶۰۰ هزار تومان"))
+        self.assertIsNotNone(missing_definition("داروهای گران"))
 
     def test_two_readings_change_nothing(self):
         def where(column, *values, op="in_year"):

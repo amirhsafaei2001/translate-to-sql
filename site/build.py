@@ -18,14 +18,14 @@ ROOT = Path(__file__).resolve().parent.parent
 HOME = "https://amirhsafaei2001.github.io/translate-to-sql/"
 
 
-def scores(name: str) -> tuple[str, str, str]:
-    log = ROOT / "reports" / f"step-10-{name}.jsonl"
-    if not log.exists():
-        return "…", "…", "…"
-    entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
-    right = Counter(e["id"][0] for e in entries if e["outcome"] == "correct")
-    wrong = sum(e["outcome"] == "wrong" for e in entries)
-    return str(right["G"]), str(right["E"]), str(wrong)
+def scores() -> list[tuple[str, str, str]]:
+    """Questions, right answers and silent wrong ones of the Persian shop, the clinic and English."""
+    found = []
+    for log, letter in (("step-13-round-2", "U"), ("step-13-round-2", "V"), ("step-10-llama", "E")):
+        lines = (ROOT / "reports" / f"{log}.jsonl").read_text(encoding="utf-8").splitlines()
+        count = Counter(e["outcome"] for e in map(json.loads, lines) if e["id"][0] == letter)
+        found.append((str(sum(count.values())), str(count["correct"]), str(count["wrong"])))
+    return found
 
 
 def digits(text: str, c: dict) -> str:
@@ -70,8 +70,8 @@ def page(c: dict) -> str:
          "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": a}} for q, a in c["faq"]]},
     ]  # fmt: skip
     rows = "".join(
-        f'<tr><th scope="row"><bdi>{name}</bdi></th>' + "".join(f"<td>{digits(v, c)}</td>" for v in scores(key)) + "</tr>"
-        for name, key in (("llama3.1:8b (Ollama)", "llama"), ("Claude Sonnet 5.6", "sonnet"))
+        f'<tr><th scope="row"><bdi>{name}</bdi></th>' + "".join(f"<td>{digits(v, c)}</td>" for v in values) + "</tr>"
+        for name, values in zip(c["test_names"], scores(), strict=True)
     )
     li = lambda items: "".join(f"<li>{x}</li>" for x in items)  # noqa: E731
     steps = "".join(f'<li><p>{text}</p><pre dir="ltr"><code>{escape(code)}</code></pre></li>' for text, code in c["start"])
@@ -120,7 +120,7 @@ def page(c: dict) -> str:
 <section class="app"><h2>{c['app_title']}</h2><div><p>{c['app']}</p></div><img src="{up}assets/app-{c['lang']}.jpg" alt="{escape(c['app_alt'])}" width="1280" height="809" loading="lazy"></section>
 <section><h2>{c['can_title']}</h2><ul class="lines">{li(c['can'])}</ul></section>
 <section><h2>{c['cannot_title']}</h2><ul class="lines">{li(c['cannot'])}</ul></section>
-<section class="dark"><h2>{c['test_title']}</h2><div><p>{c['test']}</p><div class="scroll"><table><thead><tr>{''.join(f'<th scope="col">{x}</th>' for x in c['test_head'])}</tr></thead><tbody>{rows}</tbody></table></div><p>{c['test_note']}</p><p><a href="{REPO}/blob/main/reports/step-10-results.md">{c['test_link']}</a></p></div></section>
+<section class="dark"><h2>{c['test_title']}</h2><div><p>{c['test']}</p><div class="scroll"><table><thead><tr>{''.join(f'<th scope="col">{x}</th>' for x in c['test_head'])}</tr></thead><tbody>{rows}</tbody></table></div><p>{c['test_note']}</p><p><a href="{REPO}/blob/main/reports/step-13-results.md">{c['test_link']}</a></p></div></section>
 <section><h2>{c['safe_title']}</h2><div><ul class="lines">{li(c['safe'])}</ul><p class="aside">{c['safe_note']}</p></div></section>
 <section><h2>{c['use_title']}</h2><div><p>{c['use'].replace('{repo}', REPO)}</p><pre dir="ltr"><code>{escape(c['use_code'])}</code></pre></div></section>
 <section><h2>{c['faq_title']}</h2><dl>{''.join(f'<dt>{q}</dt><dd>{a}</dd>' for q, a in c['faq'])}</dl></section>
@@ -143,13 +143,15 @@ def main() -> None:
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" '
         f'xmlns:xhtml="http://www.w3.org/1999/xhtml">{urls}</urlset>\n', encoding="utf-8", newline="\n")  # fmt: skip
     faq = "\n".join(f"- {q} {a}" for q, a in EN["faq"])
-    llama, sonnet = scores("llama"), scores("sonnet")
+    tests = "; ".join(
+        f"{name}: {right} of {asked} right, {wrong} wrong without a warning"
+        for name, (asked, right, wrong) in zip(EN["test_names"], scores(), strict=True)
+    )
     (docs / "llms.txt").write_text(
         f"# Translate To SQL\n\n> {EN['description']}\n\n"
-        f"Test, one run, 20 Persian and 10 English questions: llama3.1:8b answered {llama[0]} and {llama[1]} correctly, "
-        f"with {llama[2]} wrong answers without a warning. Claude Sonnet 5.6, used only for testing: {sonnet[0]}, {sonnet[1]} and {sonnet[2]}.\n\n"
+        f"Tests of llama3.1:8b on unseen questions, one run each. {tests}.\n\n"
         f"## Links\n\n- [Source code and README]({REPO})\n- [Persian page]({HOME}fa/)\n- [HTTP API]({REPO}/blob/main/guides/api.md)\n"
-        f"- [MCP server]({REPO}/blob/main/guides/mcp.md)\n- [Test results]({REPO}/blob/main/reports/step-10-results.md)\n\n## Questions\n\n{faq}\n",
+        f"- [MCP server]({REPO}/blob/main/guides/mcp.md)\n- [Test results]({REPO}/blob/main/reports/step-13-results.md)\n\n## Questions\n\n{faq}\n",
         encoding="utf-8", newline="\n")  # fmt: skip
     (docs / ".nojekyll").touch()
     print("written")
